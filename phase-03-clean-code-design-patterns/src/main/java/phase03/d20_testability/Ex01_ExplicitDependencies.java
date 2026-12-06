@@ -1,31 +1,54 @@
 package phase03.d20_testability;
 
+import java.time.Clock;
+import java.time.LocalDate;
+
 /**
- * Testability — Bài 1: dependency tường minh
+ * Testability — Bài 1: dependency tường minh và static utility thuần
  * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 20 (Testability as a Design Signal), câu 1, 2, 5, 6.
+ * Nguồn: 03-clean-code-design-patterns.md, mục 20 (Testability as a Design Signal), câu 1–3.
  * Cần làm trước: d19_clean_code.
- * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_ExplicitDependenciesTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_ExplicitDependenciesTest
+ * bằng nút ▶ cạnh tên test (Ctrl+Shift+F10). Câu trước xanh mới sang câu sau.
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
  * Q1 [DỰ ĐOÁN + CODE] Vì sao constructor injection tăng testability?
- *   Bắt đầu   : điền Q1_CTOR_INJECTION_TESTABILITY, rồi cài {@code CheckoutService.checkout}
- *               gọi repository rồi gateway, trả reference.
- *   Kiểm chứng: chạy q01_prediction và q01_fakesReplaceRealities.
- *   Hoàn thành khi: hai test xanh và ANSWER Q1 nêu dependency thay được khi tạo object.
+ *   Bắt đầu   : điền hằng số {@code Q1_CTOR_INJECTION_TESTABILITY} bằng một giá trị của
+ *               {@code Reason} (thay {@code null}). Sau đó cài đặt
+ *               {@code CouponService.applyCoupon(String, long, Coupon)} sử dụng {@code Clock}
+ *               và {@code BlacklistPort} được truyền qua constructor.
+ *   Kiểm chứng: chạy các test {@code q01_*}.
+ *   Code      : {@code CouponService.applyCoupon(customerId, amountCents, coupon)}:
+ *               <ul>
+ *                 <li>Ném {@code IllegalArgumentException} nếu {@code customerId == null || customerId.isBlank()},
+ *                     {@code amountCents < 0}, {@code coupon == null}, {@code coupon.code() == null || coupon.code().isBlank()},
+ *                     hoặc {@code coupon.expiresOn() == null}.</li>
+ *                 <li>Nếu {@code blacklist.isBlocked(customerId)} trả về {@code true}, ném
+ *                     {@code IllegalStateException}.</li>
+ *                 <li>Lấy ngày hiện tại bằng {@code LocalDate.now(clock)}; nếu ngày hiện tại
+ *                     {@code isAfter(coupon.expiresOn())}, ném {@code IllegalStateException}
+ *                     (ngày đúng bằng {@code expiresOn} vẫn hợp lệ).</li>
+ *                 <li>Ngược lại trả về {@code PriceMath.applyPercentDiscount(amountCents, coupon.discountPercent())}.</li>
+ *               </ul>
+ *   Hoàn thành khi: mọi test {@code q01_*} xanh và viết xong khối {@code ANSWER Q1}.
  * <p>
- * Q2 [DỰ ĐOÁN] Static utility có luôn xấu không?
- *   Bắt đầu   : điền Q2_STATIC_ALWAYS_BAD.
- *   Kiểm chứng: chạy q02_prediction.
- *   Hoàn thành khi: q02_prediction xanh và ANSWER Q2 nêu static thuần không trạng thái thì test dễ.
+ * Q2 [DỰ ĐOÁN + CODE] Static utility có luôn xấu không?
+ *   Bắt đầu   : điền hằng số {@code Q2_STATIC_ALWAYS_BAD} (thay {@code null}). Sau đó cài đặt
+ *               hàm static thuần {@code PriceMath.applyPercentDiscount(long cents, int pct)}.
+ *   Kiểm chứng: chạy các test {@code q02_*}.
+ *   Code      : {@code PriceMath.applyPercentDiscount(cents, pct)} ném {@code IllegalArgumentException}
+ *               nếu {@code cents < 0} hoặc {@code pct < 0 || pct > 100}; ngược lại trả về
+ *               {@code cents - (cents * pct / 100)} (chia nguyên).
+ *   Hoàn thành khi: mọi test {@code q02_*} xanh và viết xong khối {@code ANSWER Q2}.
  * <p>
- * Q5 [DỰ ĐOÁN] Unit test khó viết có thể phản ánh vấn đề thiết kế nào?
- *   Bắt đầu   : điền Q5_HARD_TO_TEST_SIGNAL bằng một giá trị của {@code Signal}.
- *   Kiểm chứng: chạy q05_prediction.
- *   Hoàn thành khi: q05_prediction xanh và ANSWER Q5 gắn độ khó test với coupling và trạng thái ẩn.
- * <p>
- * Q6 [TỰ TRẢ LỜI] Khi mock gần như mọi class, test có còn chứng minh behavior quan trọng không?
- *   Bắt đầu   : viết khối ANSWER Q6.
- *   Hoàn thành khi: ANSWER Q6 nêu test chỉ còn kiểm tra thứ tự lời gọi đã giả định.
+ * Q3 [DỰ ĐOÁN + TỰ TRẢ LỜI] Vì sao gọi trực tiếp hệ ngoài / đồng hồ hệ thống bên trong business
+ *   method làm unit test khó?
+ *   Bắt đầu   : đọc {@code HardToTestCouponValidator} (gọi trực tiếp {@code LocalDate.now()} và
+ *               {@code RemoteBlacklist.isBlocked(...)}); điền hằng số {@code Q3_DIRECT_EXTERNAL_CALL}
+ *               bằng một giá trị của {@code Why} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q03_prediction}.
+ *   Hoàn thành khi: test {@code q03_prediction} xanh và viết xong khối {@code ANSWER Q3}.
  */
 public class Ex01_ExplicitDependencies {
 
@@ -36,46 +59,96 @@ public class Ex01_ExplicitDependencies {
         FASTER_COMPILATION
     }
 
-    /** Vấn đề thiết kế khi test khó viết. */
-    public enum Signal {
-        HIGH_COUPLING_AND_HIDDEN_STATE,
-        WEAK_TYPING,
-        MISSING_COMMENTS
+    /** Vì sao gọi trực tiếp đồng hồ hệ thống và external API làm unit test khó. */
+    public enum Why {
+        SLOWER_COMPILATION,
+        HIDDEN_CLOCK_AND_EXTERNAL_NETWORK,
+        MORE_FILES
     }
 
-    public interface PaymentGateway {
-
-        String charge(long amountCents);
+    /** Mã giảm giá gồm phần trăm giảm và ngày hết hạn (inclusive). */
+    public record Coupon(String code, int discountPercent, LocalDate expiresOn) {
     }
 
-    public interface OrderRepository {
+    /** Cổng kiểm tra khách hàng bị chặn, thay được bằng fake tất định trong test. */
+    @FunctionalInterface
+    public interface BlacklistPort {
 
-        void save(String orderId, long totalCents);
+        boolean isBlocked(String customerId);
+    }
+
+    /**
+     * Cho sẵn (phản ví dụ cho Q3): gọi trực tiếp {@code LocalDate.now()} (đồng hồ hệ thống ẩn)
+     * và static {@code RemoteBlacklist.isBlocked(...)} nên test bị phụ thuộc ngày chạy và mạng.
+     */
+    public static final class HardToTestCouponValidator {
+
+        public long applyCoupon(String customerId, long amountCents, Coupon coupon) {
+            if (RemoteBlacklist.isBlocked(customerId)) {
+                throw new IllegalStateException("Customer is blocked.");
+            }
+            if (LocalDate.now().isAfter(coupon.expiresOn())) {
+                throw new IllegalStateException("Coupon expired.");
+            }
+            return amountCents - (amountCents * coupon.discountPercent() / 100);
+        }
+    }
+
+    /** Giả lập static external client gắn cứng trong {@code HardToTestCouponValidator}. */
+    static final class RemoteBlacklist {
+
+        private RemoteBlacklist() {
+        }
+
+        static boolean isBlocked(String customerId) {
+            throw new IllegalStateException("Không thể gọi RemoteBlacklist thật trong unit test offline: " + customerId);
+        }
+    }
+
+    /** Static utility thuần, không trạng thái ẩn, không I/O — test trực tiếp không cần mock. */
+    public static final class PriceMath {
+
+        private PriceMath() {
+        }
+
+        /**
+         * Tính tiền sau khi giảm {@code pct}% theo phép chia nguyên:
+         * {@code cents - (cents * pct / 100)}.
+         *
+         * @throws IllegalArgumentException nếu {@code cents < 0} hoặc {@code pct < 0 || pct > 100}
+         */
+        public static long applyPercentDiscount(long cents, int pct) {
+            throw new UnsupportedOperationException("TODO Q2");
+        }
+    }
+
+    /** Service đã tách dependency tường minh qua constructor để test tất định bằng Clock và Fake. */
+    public static final class CouponService {
+
+        private final Clock clock;
+        private final BlacklistPort blacklist;
+
+        public CouponService(Clock clock, BlacklistPort blacklist) {
+            if (clock == null || blacklist == null) {
+                throw new IllegalArgumentException("Clock và BlacklistPort phải khác null.");
+            }
+            this.clock = clock;
+            this.blacklist = blacklist;
+        }
+
+        public long applyCoupon(String customerId, long amountCents, Coupon coupon) {
+            throw new UnsupportedOperationException("TODO Q1");
+        }
     }
 
     // Q1 — vì sao constructor injection tăng testability.
     static final Reason Q1_CTOR_INJECTION_TESTABILITY = null;
-    // Q2 — static utility có luôn xấu.
+
+    // Q2 — static utility thuần có luôn xấu không.
     static final Boolean Q2_STATIC_ALWAYS_BAD = null;
 
-    // Q5 — test khó viết phản ánh vấn đề gì.
-    static final Signal Q5_HARD_TO_TEST_SIGNAL = null;
-
-    /** Dependency tường minh, thay được trong test. */
-    public static final class CheckoutService {
-
-        private final PaymentGateway paymentGateway;
-        private final OrderRepository orderRepository;
-
-        public CheckoutService(PaymentGateway paymentGateway, OrderRepository orderRepository) {
-            this.paymentGateway = paymentGateway;
-            this.orderRepository = orderRepository;
-        }
-
-        public String checkout(String orderId, long totalCents) {
-            throw new UnsupportedOperationException("TODO Q1");
-        }
-    }
+    // Q3 — gọi trực tiếp LocalDate.now() và RemoteBlacklist trong business method làm test khó vì sao.
+    static final Why Q3_DIRECT_EXTERNAL_CALL = null;
 }
 
 /* ANSWER Q1:
@@ -86,10 +159,6 @@ public class Ex01_ExplicitDependencies {
  *
  */
 
-/* ANSWER Q5:
- *
- */
-
-/* ANSWER Q6:
+/* ANSWER Q3:
  *
  */

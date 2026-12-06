@@ -1,10 +1,13 @@
 package phase03.d20_testability;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static phase03.support.Predictions.assertPrediction;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
@@ -14,11 +17,14 @@ import org.junit.jupiter.api.TestMethodOrder;
 class Ex01_ExplicitDependenciesTest {
 
     private static final String HINT_Q1 =
-            "Dependency nhận lúc tạo object nên test thay được bằng fake, không cần mạng hay database.";
+            "Truyền dependency qua constructor giúp thay bằng Clock cố định và fake port trong test.";
     private static final String HINT_Q2 =
-            "Static thuần không trạng thái, không gọi ngoài, thì test trực tiếp rất dễ.";
-    private static final String HINT_Q5 =
-            "Test khó viết là tín hiệu coupling cao và trạng thái ẩn, không phải thiếu hạ tầng test.";
+            "Static utility thuần không giữ trạng thái và không gọi I/O thì test trực tiếp rất dễ.";
+    private static final String HINT_Q3 =
+            "HardToTestCouponValidator gọi LocalDate.now() và RemoteBlacklist tĩnh nên không thay được trong unit test.";
+
+    private static final Clock FIXED_CLOCK =
+            Clock.fixed(Instant.parse("2026-09-30T10:00:00Z"), ZoneOffset.UTC);
 
     @Test
     @DisplayName("Q1 dự đoán: vì sao constructor injection tăng testability")
@@ -29,29 +35,51 @@ class Ex01_ExplicitDependenciesTest {
     }
 
     @Test
-    @DisplayName("Q1: fake thay cho hệ thật, không cần mạng")
-    void q01_fakesReplaceRealities() {
-        List<String> saved = new ArrayList<>();
-        Ex01_ExplicitDependencies.CheckoutService service =
-                new Ex01_ExplicitDependencies.CheckoutService(
-                        amount -> "fake-charge:" + amount,
-                        (orderId, totalCents) -> saved.add(orderId + ":" + totalCents));
-        assertEquals("fake-charge:4000", service.checkout("o-1", 4_000));
-        assertEquals(List.of("o-1:4000"), saved);
+    @DisplayName("Q1: CouponService kiểm tra hạn dùng và blacklist tất định bằng Clock và Fake")
+    void q01_couponServiceUsesInjectedClockAndBlacklist() {
+        Ex01_ExplicitDependencies.CouponService service =
+                new Ex01_ExplicitDependencies.CouponService(
+                        FIXED_CLOCK, customerId -> "blocked-user".equals(customerId));
+
+        Ex01_ExplicitDependencies.Coupon onExpiryDate =
+                new Ex01_ExplicitDependencies.Coupon("SAVE20", 20, LocalDate.of(2026, 9, 30));
+        assertEquals(8_000L, service.applyCoupon("alice", 10_000L, onExpiryDate));
+
+        Ex01_ExplicitDependencies.Coupon expired =
+                new Ex01_ExplicitDependencies.Coupon("OLD10", 10, LocalDate.of(2026, 9, 29));
+        assertThrows(IllegalStateException.class,
+                () -> service.applyCoupon("alice", 10_000L, expired));
+        assertThrows(IllegalStateException.class,
+                () -> service.applyCoupon("blocked-user", 10_000L, onExpiryDate));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.applyCoupon(" ", 10_000L, onExpiryDate));
     }
 
     @Test
-    @DisplayName("Q2 dự đoán: static utility có luôn xấu")
+    @DisplayName("Q2 dự đoán: static utility thuần có luôn xấu")
     void q02_prediction() {
         assertPrediction("Q2_STATIC_ALWAYS_BAD", false,
                 Ex01_ExplicitDependencies.Q2_STATIC_ALWAYS_BAD, HINT_Q2);
     }
 
     @Test
-    @DisplayName("Q5 dự đoán: test khó viết phản ánh vấn đề gì")
-    void q05_prediction() {
-        assertPrediction("Q5_HARD_TO_TEST_SIGNAL",
-                Ex01_ExplicitDependencies.Signal.HIGH_COUPLING_AND_HIDDEN_STATE,
-                Ex01_ExplicitDependencies.Q5_HARD_TO_TEST_SIGNAL, HINT_Q5);
+    @DisplayName("Q2: PriceMath.applyPercentDiscount là static thuần dễ test, không cần mock")
+    void q02_pureStaticMathWorksAndValidates() {
+        assertEquals(8_500L, Ex01_ExplicitDependencies.PriceMath.applyPercentDiscount(10_000L, 15));
+        assertEquals(10_000L, Ex01_ExplicitDependencies.PriceMath.applyPercentDiscount(10_000L, 0));
+        assertEquals(0L, Ex01_ExplicitDependencies.PriceMath.applyPercentDiscount(10_000L, 100));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_ExplicitDependencies.PriceMath.applyPercentDiscount(-1L, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_ExplicitDependencies.PriceMath.applyPercentDiscount(1_000L, 101));
+    }
+
+    @Test
+    @DisplayName("Q3 dự đoán: gọi trực tiếp LocalDate.now() và external API làm test khó")
+    void q03_prediction() {
+        assertPrediction("Q3_DIRECT_EXTERNAL_CALL",
+                Ex01_ExplicitDependencies.Why.HIDDEN_CLOCK_AND_EXTERNAL_NETWORK,
+                Ex01_ExplicitDependencies.Q3_DIRECT_EXTERNAL_CALL, HINT_Q3);
     }
 }

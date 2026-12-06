@@ -4,70 +4,91 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static phase03.support.Predictions.assertPrediction;
 
-import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import phase03.d10_strategy.Ex01_DiscountPolicy.BulkCampaignDiscount;
+import phase03.d10_strategy.Ex01_DiscountPolicy.DiscountPolicy;
+import phase03.d10_strategy.Ex01_DiscountPolicy.LegacyPricingSwitch;
+import phase03.d10_strategy.Ex01_DiscountPolicy.NormalDiscount;
+import phase03.d10_strategy.Ex01_DiscountPolicy.Order;
+import phase03.d10_strategy.Ex01_DiscountPolicy.Problem;
+import phase03.d10_strategy.Ex01_DiscountPolicy.VipDiscount;
 
 @TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_DiscountPolicyTest {
 
     private static final String HINT_Q1 =
-            "Strategy tách thuật toán khỏi nơi dùng nó, để chọn biến thể là việc cấu hình.";
+            "Strategy tách thuật toán biến thiên khỏi caller qua một interface chung.";
     private static final String HINT_Q2 =
-            "Tiêu chí là số nhánh thay đổi độc lập và độ thường xuyên, không phải số nhánh.";
+            "Xem lại điều kiện ngưỡng subtotalCents >= 20_000 trong LegacyPricingSwitch.";
     private static final String HINT_Q3 =
-            "Điều kiện ổn định và ít nhánh thì if dễ đọc hơn một interface.";
-
-    private static final Ex01_DiscountPolicy.PricingContext CONTEXT =
-            new Ex01_DiscountPolicy.PricingContext(List.of(
-                    new Ex01_DiscountPolicy.NormalDiscount(),
-                    new Ex01_DiscountPolicy.VipDiscount(),
-                    new Ex01_DiscountPolicy.CampaignDiscount()));
+            "Hai nhánh ổn định và đơn giản như express/standard thì if ngắn gọn hơn interface.";
+    private static final String HINT_Q4 =
+            "Với Strategy, thêm policy mới là thêm class implement interface, không sửa caller.";
 
     @Test
     @DisplayName("Q1 dự đoán: Strategy giải quyết vấn đề gì")
     void q01_prediction() {
         assertPrediction("Q1_STRATEGY_PROBLEM",
-                Ex01_DiscountPolicy.Problem.CHOOSING_BEHAVIOR_AMONG_VARIANTS,
+                Problem.SEPARATE_INTERCHANGEABLE_ALGORITHMS_FROM_CALLER,
                 Ex01_DiscountPolicy.Q1_STRATEGY_PROBLEM, HINT_Q1);
     }
 
     @Test
-    @DisplayName("Q2 dự đoán: Strategy tốt hơn switch khi nào")
+    @DisplayName("Q2 dự đoán: đọc bug ngưỡng trong LegacyPricingSwitch")
     void q02_prediction() {
-        assertPrediction("Q2_STRATEGY_BEATS_SWITCH", true,
-                Ex01_DiscountPolicy.Q2_STRATEGY_BEATS_SWITCH, HINT_Q2);
+        long actual = LegacyPricingSwitch.discountCents("vip_or_campaign", new Order(10_000, false, 3));
+        assertPrediction("Q2_LEGACY_BUGGY_DISCOUNT_FOR_NON_VIP_BULK", actual,
+                Ex01_DiscountPolicy.Q2_LEGACY_BUGGY_DISCOUNT_FOR_NON_VIP_BULK, HINT_Q2);
     }
 
     @Test
-    @DisplayName("Q2: mỗi policy cho đúng mức giảm")
+    @DisplayName("Q2: Normal, Vip và BulkCampaign cho đúng code và mức giảm ở các biên")
     void q02_policiesGiveExpectedDiscounts() {
-        assertEquals(0, new Ex01_DiscountPolicy.NormalDiscount().discount(10_000));
-        assertEquals(1_000, new Ex01_DiscountPolicy.VipDiscount().discount(10_000));
-        assertEquals(1_000, new Ex01_DiscountPolicy.CampaignDiscount().discount(5_000));
-        assertEquals(0, new Ex01_DiscountPolicy.CampaignDiscount().discount(4_999));
+        DiscountPolicy normal = new NormalDiscount();
+        DiscountPolicy vip = new VipDiscount();
+        DiscountPolicy campaign = new BulkCampaignDiscount();
+
+        assertEquals("normal", normal.code());
+        assertEquals("vip", vip.code());
+        assertEquals("campaign", campaign.code());
+
+        Order vipAndBulk = new Order(10_000, true, 3);
+        assertEquals(0L, normal.discountCents(vipAndBulk));
+        assertEquals(1_000L, vip.discountCents(vipAndBulk));
+        assertEquals(1_000L, campaign.discountCents(vipAndBulk));
+
+        Order nonVipBulk = new Order(5_000, false, 3);
+        assertEquals(0L, vip.discountCents(nonVipBulk));
+        assertEquals(1_000L, campaign.discountCents(nonVipBulk));
+
+        assertEquals(0L, campaign.discountCents(new Order(4_999, false, 3)));
+        assertEquals(0L, campaign.discountCents(new Order(5_000, false, 2)));
     }
 
     @Test
-    @DisplayName("Q3 dự đoán: hai nhánh if đã cần Strategy")
+    @DisplayName("Q2: truyền order null vào policy ném NullPointerException")
+    void q02_policiesRejectNullOrder() {
+        DiscountPolicy vip = new VipDiscount();
+        assertEquals(1_000L, vip.discountCents(new Order(10_000, true, 1)));
+        assertThrows(NullPointerException.class, () -> new NormalDiscount().discountCents(null));
+        assertThrows(NullPointerException.class, () -> vip.discountCents(null));
+        assertThrows(NullPointerException.class, () -> new BulkCampaignDiscount().discountCents(null));
+    }
+
+    @Test
+    @DisplayName("Q3 dự đoán: hai nhánh ổn định đã cần Strategy chưa")
     void q03_prediction() {
-        assertPrediction("Q3_TWO_BRANCHES_NEED_STRATEGY", false,
-                Ex01_DiscountPolicy.Q3_TWO_BRANCHES_NEED_STRATEGY, HINT_Q3);
+        assertPrediction("Q3_TWO_STABLE_BRANCHES_NEED_STRATEGY", false,
+                Ex01_DiscountPolicy.Q3_TWO_STABLE_BRANCHES_NEED_STRATEGY, HINT_Q3);
     }
 
     @Test
-    @DisplayName("Q5: best chọn policy giảm nhiều nhất")
-    void q05_bestPicksLargest() {
-        assertEquals("vip", CONTEXT.best(10_000).name());
-        assertEquals("vip", CONTEXT.best(1_000).name());
-    }
-
-    @Test
-    @DisplayName("Q5: không có policy thì báo rõ")
-    void q05_emptyContextFails() {
-        Ex01_DiscountPolicy.PricingContext empty = new Ex01_DiscountPolicy.PricingContext(List.of());
-        assertThrows(java.util.NoSuchElementException.class, () -> empty.best(1_000));
+    @DisplayName("Q4 dự đoán: thêm policy mới có phải sửa caller không")
+    void q04_prediction() {
+        assertPrediction("Q4_ADDING_NEW_POLICY_MODIFIES_CALLER", false,
+                Ex01_DiscountPolicy.Q4_ADDING_NEW_POLICY_MODIFIES_CALLER, HINT_Q4);
     }
 }

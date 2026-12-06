@@ -1,45 +1,75 @@
 package phase03.d21_capstone;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
- * Bài kiến trúc — refactor đơn hàng bằng các boundary rõ ràng.
+ * Capstone kiến trúc — refactor đơn hàng bằng các boundary rõ ràng và idempotency guard
  * <p>
  * Nguồn: 03-clean-code-design-patterns.md, mục Architecture Exercise.
- * Cần làm trước: đọc CoupledOrderService và chạy CoupledOrderServiceTest.
- * Cách làm: làm lần lượt B2 đến B6; chạy CheckoutTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cần làm trước: đọc {@code CoupledOrderService} và chạy {@code CoupledOrderServiceTest}.
+ * Cách làm: làm lần lượt B2 đến B6; chạy {@code CheckoutTest} bằng nút ▶ (Ctrl+Shift+F10).
  * <p>
  * B1 [THÍ NGHIỆM] Ghi lại hành vi bản coupled trước khi refactor.
- *   Bắt đầu   : chạy CoupledOrderServiceTest và so số tiền, đơn lưu, charge và event.
- *   Kiểm chứng: b01_standardOrder và b01_vipOrder xanh trước khi sửa service mới.
- *   Hoàn thành khi: biết hành vi nào cần giữ, gồm cả đường từ chối.
+ *   Bắt đầu   : chạy {@code CoupledOrderServiceTest} và đối chiếu số tiền, đơn lưu, charge và event.
+ *   Kiểm chứng: các test {@code b01_*} xanh trước khi sửa service mới.
+ *   Hoàn thành khi: nắm được mọi hành vi cần giữ nguyên, gồm cả giảm giá VIP 10% và ngưỡng tự từ chối > 100_000.
  * <p>
- * B2 [CODE] Tách pricing, payment, repository và publisher thành boundary.
- *   Bắt đầu   : cài checkout dùng các port ở constructor; không gọi hệ ngoài thật.
- *   Kiểm chứng: chạy b02_standardOrderPreservesTotalAndEffects và b02_vipOrderPreservesDiscount.
- *   Hoàn thành khi: tổng tiền và side effect giữ nguyên hành vi trước refactor.
+ * B2 [CODE] Tách pricing, payment, repository và publisher thành boundary rõ ràng.
+ *   Bắt đầu   : cài {@code checkout(OrderRequest)}:
+ *               - Ném {@code IllegalArgumentException} ngay nếu {@code request == null} trước khi chạm bất kỳ port nào.
+ *               - Gán mã đơn theo thứ tự {@code "o-" + nextOrderNumber++} bắt đầu từ {@code "o-1"}.
+ *               - Tính {@code total = pricing.totalCents(request)}.
+ *               - Nếu {@code total > 100_000}: trả {@code new CheckoutResult(id, OrderStatus.PAYMENT_DECLINED, "", total)}
+ *                 và KHÔNG gọi {@code PaymentGateway}, {@code OrderRepository}, {@code EventPublisher}.
+ *   Kiểm chứng: chạy {@code b02_*}.
+ *   Hoàn thành khi: các test {@code b02_*} xanh, đầu vào sai bị chặn trước mọi side effect.
  * <p>
  * B3 [CODE] Thanh toán bị từ chối không lưu đơn, không phát event.
- *   Bắt đầu   : trả PAYMENT_DECLINED khi payment trả approved=false.
- *   Kiểm chứng: chạy b03_declinedPaymentDoesNotPersistOrPublish.
- *   Hoàn thành khi: trạng thái đúng và repository còn rỗng.
+ *   Bắt đầu   : gọi {@code payment.charge(total)}; nếu {@code !charged.approved()}, trả
+ *               {@code new CheckoutResult(id, OrderStatus.PAYMENT_DECLINED, charged.reference(), total)}
+ *               và KHÔNG gọi {@code orders.save} hay {@code events.publish}.
+ *   Kiểm chứng: chạy {@code b03_declinedPaymentDoesNotPersistOrPublish}.
+ *   Hoàn thành khi: test xanh, trạng thái đúng và repository/event đều rỗng.
  * <p>
- * B4 [CODE] Charge thành công nhưng kết quả lưu đơn không rõ, không được giả định rollback charge.
- *   Bắt đầu   : trả SAVE_OUTCOME_UNKNOWN kèm paymentReference; kiểm tra repository trước khi retry.
- *   Kiểm chứng: chạy b04_chargeThenSaveFailureKeepsExternalChargeVisible và b04_saveResponseLostDoesNotClaimOrderAbsent.
- *   Hoàn thành khi: charge còn trong fake, kể cả khi lưu đã commit rồi response bị mất.
+ * B4 [CODE] Charge thành công nhưng lưu đơn lỗi hoặc mất response: không giả định rollback charge.
+ *   Bắt đầu   : bọc {@code orders.save(order)} trong {@code try-catch (RuntimeException)}: nếu ném lỗi,
+ *               trả {@code new CheckoutResult(id, OrderStatus.SAVE_OUTCOME_UNKNOWN, charged.reference(), total)}
+ *               và KHÔNG gọi {@code events.publish}.
+ *   Kiểm chứng: chạy {@code b04_chargeThenSaveFailureKeepsExternalChargeVisible} và
+ *               {@code b04_saveResponseLostDoesNotClaimOrderAbsent}.
+ *   Hoàn thành khi: cả hai test {@code b04_*} xanh và giữ nguyên {@code paymentReference}.
  * <p>
- * B5 [CODE] Publish báo lỗi sau khi lưu không được làm mất đơn.
- *   Bắt đầu   : trả PUBLISH_OUTCOME_UNKNOWN vì event có thể đã tới người nhận; giữ đơn trong repository.
- *   Kiểm chứng: chạy b05_publishFailureKeepsCommittedOrder và b05_publishResponseLostDoesNotClaimEventAbsent.
- *   Hoàn thành khi: đơn đã lưu còn nguyên và không tuyên bố chắc event chưa phát.
+ * B5 [CODE] Publish event lỗi hoặc mất response sau khi đã lưu đơn: giữ nguyên đơn đã commit.
+ *   Bắt đầu   : bọc {@code events.publish(order)} trong {@code try-catch (RuntimeException)}: nếu ném lỗi,
+ *               trả {@code new CheckoutResult(id, OrderStatus.PUBLISH_OUTCOME_UNKNOWN, charged.reference(), total)}
+ *               và KHÔNG xóa đơn đã lưu.
+ *   Kiểm chứng: chạy {@code b05_publishFailureKeepsCommittedOrder} và
+ *               {@code b05_publishResponseLostDoesNotClaimEventAbsent}.
+ *   Hoàn thành khi: cả hai test {@code b05_*} xanh.
  * <p>
- * B6 [TỰ TRẢ LỜI] Điểm commit, idempotent retry và outbox nằm ở đâu?
- *   Bắt đầu   : viết ANSWER B6 sau khi các test xanh.
- *   Hoàn thành khi: giải thích được charge hệ ngoài không bị local rollback và outbox cần transaction chung với đơn.
+ * B6 [CODE + TỰ TRẢ LỜI] Idempotency guard cho retry sau {@code CONFIRMED} và phân tích điểm commit / outbox.
+ *   Bắt đầu   : điền {@code B6_CONFIRMED_RETRY_SKIPS_SECOND_CHARGE}; rồi cài {@code findConfirmedResult}
+ *               và {@code recordConfirmedResult} dùng {@code completedByKey}:
+ *               - Khi {@code checkout} nhận cùng {@code idempotencyKey} đã có kết quả {@code CONFIRMED},
+ *                 trả lại ngay {@code CheckoutResult} đã lưu mà KHÔNG charge lại {@code PaymentGateway},
+ *                 không lưu lại và không tăng {@code nextOrderNumber}.
+ *               - Khi đơn đạt {@code CONFIRMED}, lưu kết quả vào {@code completedByKey} trước khi trả về.
+ *   Kiểm chứng: chạy {@code b06_prediction} và {@code b06_idempotentRetryReturnsCachedConfirmedWithoutSecondCharge}.
+ *   Hoàn thành khi: các test {@code b06_*} xanh và {@code ANSWER B6} giải thích rõ điểm commit,
+ *               tại sao charge ngoài không rollback theo local TX, retry idempotent và transactional outbox.
  */
 public final class OrderApplicationService {
 
+    /**
+     * Một dòng hàng trong đơn.
+     *
+     * @param sku       mã hàng (không null, không blank)
+     * @param unitCents đơn giá tính bằng cent (>= 0)
+     * @param qty       số lượng (> 0)
+     */
     public record LineItem(String sku, long unitCents, int qty) {
         public LineItem {
             if (sku == null || sku.isBlank() || unitCents < 0 || qty <= 0) {
@@ -52,24 +82,41 @@ public final class OrderApplicationService {
         }
     }
 
-    public record OrderRequest(String customer, List<LineItem> items, boolean vip) {
+    /**
+     * Yêu cầu checkout từ lớp controller/API.
+     *
+     * @param customer       tên/mã khách hàng (không null, không blank)
+     * @param items          danh sách mặt hàng (không null, không rỗng)
+     * @param vip            khách VIP được giảm 10% (theo {@link PricingPolicy})
+     * @param idempotencyKey khóa chống charge trùng khi client retry (không null, không blank)
+     */
+    public record OrderRequest(String customer, List<LineItem> items, boolean vip, String idempotencyKey) {
         public OrderRequest {
-            if (customer == null || customer.isBlank() || items == null || items.isEmpty()) {
-                throw new IllegalArgumentException("Thiếu khách hàng hoặc mặt hàng.");
+            if (customer == null || customer.isBlank()
+                    || items == null || items.isEmpty()
+                    || idempotencyKey == null || idempotencyKey.isBlank()) {
+                throw new IllegalArgumentException("Thiếu khách hàng, mặt hàng hoặc idempotencyKey.");
             }
             items = List.copyOf(items);
         }
     }
 
+    /** Trạng thái kết thúc rõ ràng của một lần checkout, phản ánh ranh giới giữa các hệ ngoài. */
     public enum OrderStatus {
-        SAVED, PAYMENT_DECLINED, SAVE_OUTCOME_UNKNOWN, PUBLISH_OUTCOME_UNKNOWN
+        CONFIRMED,
+        PAYMENT_DECLINED,
+        SAVE_OUTCOME_UNKNOWN,
+        PUBLISH_OUTCOME_UNKNOWN
     }
 
-    public record Order(String id, String customer, long totalCents) { }
+    public record Order(String id, String customer, long totalCents) {
+    }
 
-    public record PaymentResult(boolean approved, String reference) { }
+    public record PaymentResult(boolean approved, String reference) {
+    }
 
-    public record CheckoutResult(OrderStatus status, String paymentReference, long totalCents) { }
+    public record CheckoutResult(String orderId, OrderStatus status, String paymentReference, long totalCents) {
+    }
 
     public interface PricingPolicy {
         long totalCents(OrderRequest request);
@@ -87,22 +134,40 @@ public final class OrderApplicationService {
         void publish(Order order);
     }
 
+    // B6 — Retry với cùng idempotencyKey sau khi đã CONFIRMED phải trả kết quả cũ và không charge lần hai.
+    static final Boolean B6_CONFIRMED_RETRY_SKIPS_SECOND_CHARGE = null;
+
     private final PricingPolicy pricing;
     private final PaymentGateway payment;
     private final OrderRepository orders;
     private final EventPublisher events;
+    private final Map<String, CheckoutResult> completedByKey = new HashMap<>();
     private int nextOrderNumber = 1;
 
     public OrderApplicationService(PricingPolicy pricing, PaymentGateway payment,
             OrderRepository orders, EventPublisher events) {
-        this.pricing = java.util.Objects.requireNonNull(pricing);
-        this.payment = java.util.Objects.requireNonNull(payment);
-        this.orders = java.util.Objects.requireNonNull(orders);
-        this.events = java.util.Objects.requireNonNull(events);
+        this.pricing = Objects.requireNonNull(pricing);
+        this.payment = Objects.requireNonNull(payment);
+        this.orders = Objects.requireNonNull(orders);
+        this.events = Objects.requireNonNull(events);
     }
 
+    /**
+     * Thực hiện luồng checkout qua 4 port tách biệt với xử lý lỗi theo đúng ranh giới ngoài.
+     *
+     * @param request yêu cầu đặt hàng (ném {@link IllegalArgumentException} nếu null)
+     * @return kết quả {@link CheckoutResult} kèm {@code orderId}, {@code status}, {@code paymentReference}, {@code totalCents}
+     */
     public CheckoutResult checkout(OrderRequest request) {
         throw new UnsupportedOperationException("TODO B2");
+    }
+
+    private CheckoutResult findConfirmedResult(String idempotencyKey) {
+        throw new UnsupportedOperationException("TODO B6");
+    }
+
+    private void recordConfirmedResult(String idempotencyKey, CheckoutResult result) {
+        throw new UnsupportedOperationException("TODO B6");
     }
 }
 

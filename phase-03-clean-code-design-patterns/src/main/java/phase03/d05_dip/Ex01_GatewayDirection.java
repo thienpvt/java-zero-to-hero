@@ -1,85 +1,125 @@
 package phase03.d05_dip;
 
 /**
- * DIP — Bài 1: hướng phụ thuộc của gateway
- * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 5 (Dependency Inversion Principle), câu 1, 2, 3, 5, 6.
+ * DIP — Bài 1: Đảo hướng phụ thuộc qua Gateway Port
+ *
+ * Nguồn: 03-clean-code-design-patterns.md, mục 5 (Dependency Inversion Principle), câu 1–3.
  * Cần làm trước: d04_isp.
- * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_GatewayDirectionTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: làm lần lượt từng câu; chạy test trong {@code Ex01_GatewayDirectionTest} bằng nút ▶ (Ctrl+Shift+F10).
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
- * Q1 [DỰ ĐOÁN] Dependency Inversion và Dependency Injection khác nhau thế nào?
- *   Bắt đầu   : điền Q1_DIP_VS_DI bằng một giá trị của {@code Difference}.
- *   Kiểm chứng: chạy q01_prediction. Ctrl+B trên {@code PaymentGateway} xem ai phụ thuộc ai.
- *   Hoàn thành khi: q01_prediction xanh và ANSWER Q1 tách "đảo hướng phụ thuộc" khỏi "đưa dependency từ ngoài vào".
+ * Q1 [DỰ ĐOÁN + TỰ TRẢ LỜI] Dependency Inversion và Dependency Injection khác nhau thế nào?
+ *   Bắt đầu   : đọc {@code DiWithoutDipService} (nhận {@code StripeClient} qua constructor — tức
+ *               có dùng DI) và so với {@code CheckoutService} (nhận interface {@code PaymentGateway}).
+ *               {@code DiWithoutDipService} đã thoả mãn DIP chưa?
+ *               Điền {@code Q1_DI_WITH_CONCRETE_STRIPE_SATISFIES_DIP} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q01_diVsDip_prediction}.
+ *   Hoàn thành khi: test q01 xanh + viết xong khối ANSWER Q1 tách rõ DI (cơ chế truyền dependency
+ *               lúc runtime) khỏi DIP (hướng phụ thuộc lúc compile phải trỏ vào abstraction).
  * <p>
- * Q2 [CODE] DIP giải quyết coupling như thế nào?
- *   Bắt đầu   : cài {@code Checkout.checkout}. Method chỉ được gọi qua {@code gateway} của interface,
- *               không được gọi class cụ thể nào.
- *   Kiểm chứng: chạy q02_checkoutThroughInterface.
- *   Hoàn thành khi: q02_checkoutThroughInterface xanh; Answer Q2 nói policy không biết implementation.
+ * Q2 [CODE + TỰ TRẢ LỜI] DIP giải quyết coupling như thế nào?
+ *   Bắt đầu   : đọc {@code DirectStripeOrderService} (tự {@code new StripeClient()} bên trong) rồi
+ *               cài {@code CheckoutService} chỉ phụ thuộc {@code PaymentGateway}.
+ *   Code      :
+ *               - Constructor {@code CheckoutService(PaymentGateway gateway)}: ném
+ *                 {@code IllegalArgumentException} nếu {@code gateway == null}.
+ *               - {@code checkout(String orderId, long amountCents)}:
+ *                 1) Ném {@code IllegalArgumentException} nếu {@code orderId == null || orderId.isBlank()}
+ *                    hoặc {@code amountCents <= 0}.
+ *                 2) Gọi {@code PaymentChargeResult result = gateway.charge(orderId, amountCents)}.
+ *                    Nếu {@code result == null}, ném {@code IllegalStateException}.
+ *                 3) Nếu {@code result.approved()} true, trả về
+ *                    {@code new Receipt(orderId, amountCents, "PAID", result.transactionId())}.
+ *                 4) Nếu {@code result.approved()} false, trả về
+ *                    {@code new Receipt(orderId, amountCents, "DECLINED", result.reason())}.
+ *   Kiểm chứng: chạy {@code q02_checkoutServiceSuccessAndDecline}.
+ *   Hoàn thành khi: test q02 xanh + viết xong khối ANSWER Q2 nêu rõ high-level policy không còn
+ *               import hay biết lớp low-level {@code StripeClient}.
  * <p>
- * Q3 [DỰ ĐOÁN] Có cần tạo interface cho mọi class không?
- *   Bắt đầu   : điền Q3_INTERFACE_FOR_EVERY_CLASS.
- *   Kiểm chứng: chạy q03_prediction.
- *   Hoàn thành khi: q03_prediction xanh và ANSWER Q3 nêu chi phí của interface không có biến thể.
- * <p>
- * Q5 [DỰ ĐOÁN] Nếu abstraction chỉ có một implementation thì interface có luôn cần thiết không?
- *   Bắt đầu   : điền Q5_ONE_IMPL_NEEDS_INTERFACE.
- *   Kiểm chứng: chạy q05_prediction.
- *   Hoàn thành khi: q05_prediction xanh và ANSWER Q5 phân biệt "chưa cần" với "không bao giờ cần".
- * <p>
- * Q6 [TỰ TRẢ LỜI] DIP giúp testing thế nào?
- *   Bắt đầu   : viết khối ANSWER Q6.
- *   Hoàn thành khi: ANSWER Q6 nêu fake thay cho hệ ngoài mà không cần mạng.
+ * Q3 [DỰ ĐOÁN + TỰ TRẢ LỜI] Có cần tạo interface cho mọi class không?
+ *   Bắt đầu   : đọc {@code SimpleLineTotalHelper} bên dưới (hàm tính thuần nội bộ, không I/O, chỉ
+ *               có 1 cách tính). Có cần tạo thêm interface {@code LineTotalCalculator} cho
+ *               {@code SimpleLineTotalHelper} không?
+ *               Điền {@code Q3_PURE_INTERNAL_MATH_NEEDS_INTERFACE} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q03_noNeedInterfaceForEveryClass_prediction}.
+ *   Hoàn thành khi: test q03 xanh + viết xong khối ANSWER Q3 nêu rõ chỉ tạo abstraction ở
+ *               boundary có hệ ngoài (I/O, network, DB) hoặc có biến thể thật.
  */
 public class Ex01_GatewayDirection {
 
-    /** Khác nhau giữa DIP và DI. */
-    public enum Difference {
-        SAME_THING,
-        DIRECTION_VS_MECHANISM,
-        LAYERING_VS_INHERITANCE
+    /** Kết quả từ low-level gateway trả về. */
+    public record PaymentChargeResult(boolean approved, String transactionId, String reason) {
     }
 
-    public record PaymentResult(long chargedCents, String reference) {
+    /** Biên lai domain do {@code CheckoutService} tạo ra. */
+    public record Receipt(String orderId, long amountCents, String status, String reference) {
     }
 
-    /** Contract cho cổng thanh toán, đặt gần policy dùng nó. */
+    /** High-level port thuộc policy đặt hàng. */
     public interface PaymentGateway {
-
-        PaymentResult charge(long amountCents);
+        PaymentChargeResult charge(String orderId, long amountCents);
     }
 
-    // Q1 — DIP và DI khác nhau ở đâu.
-    static final Difference Q1_DIP_VS_DI = null;
-
-    // Q3 — có cần interface cho mọi class.
-    static final Boolean Q3_INTERFACE_FOR_EVERY_CLASS = null;
-
-    // Q5 — abstraction chỉ một implementation có luôn cần interface.
-    static final Boolean Q5_ONE_IMPL_NEEDS_INTERFACE = null;
-
-    /** Cho sẵn, không sửa: policy phụ thuộc trực tiếp implementation, đúng bản DIP vi phạm. */
-    static final class StripeCheckout {
-
-        PaymentResult checkout(long amountCents) {
-            return new PaymentResult(amountCents, "stripe-direct");
+    /** Low-level SDK cụ thể (giả lập Stripe client). */
+    static final class StripeClient {
+        String submitStripeCharge(long cents, String token) {
+            return "stripe_tx_" + token + "_" + cents;
         }
     }
 
-    /** Bản đúng DIP: policy phụ thuộc {@code PaymentGateway}. */
-    public static final class Checkout {
+    /** Cho sẵn, không sửa: vừa vi phạm DIP vừa tự khởi tạo concrete class (không DI). */
+    static final class DirectStripeOrderService {
+        Receipt checkout(String orderId, long amountCents) {
+            StripeClient client = new StripeClient();
+            String txId = client.submitStripeCharge(amountCents, "tok_live");
+            return new Receipt(orderId, amountCents, "PAID", txId);
+        }
+    }
+
+    /**
+     * Cho sẵn, không sửa: có dùng DI (constructor injection) nhưng vẫn vi phạm DIP vì field và
+     * constructor trỏ thẳng vào concrete low-level {@code StripeClient}.
+     */
+    static final class DiWithoutDipService {
+        private final StripeClient stripeClient;
+
+        DiWithoutDipService(StripeClient stripeClient) {
+            this.stripeClient = stripeClient;
+        }
+
+        Receipt checkout(String orderId, long amountCents) {
+            String txId = stripeClient.submitStripeCharge(amountCents, "tok_live");
+            return new Receipt(orderId, amountCents, "PAID", txId);
+        }
+    }
+
+    /** Hàm tính toán nội bộ thuần tuý, không I/O, không phụ thuộc hệ ngoài. */
+    static final class SimpleLineTotalHelper {
+        long lineTotalCents(long unitCents, int qty) {
+            return Math.multiplyExact(unitCents, (long) qty);
+        }
+    }
+
+    /** Bản đúng DIP: policy phụ thuộc port {@code PaymentGateway}, không phụ thuộc {@code StripeClient}. */
+    public static final class CheckoutService {
 
         private final PaymentGateway gateway;
 
-        public Checkout(PaymentGateway gateway) {
-            this.gateway = gateway;
+        public CheckoutService(PaymentGateway gateway) {
+            throw new UnsupportedOperationException("TODO Q2");
         }
 
-        public PaymentResult checkout(long amountCents) {
+        public Receipt checkout(String orderId, long amountCents) {
             throw new UnsupportedOperationException("TODO Q2");
         }
     }
+
+    // Q1 — DiWithoutDipService nhận StripeClient qua constructor (có DI) nhưng có đạt DIP không?
+    static final Boolean Q1_DI_WITH_CONCRETE_STRIPE_SATISFIES_DIP = null;
+
+    // Q3 — SimpleLineTotalHelper (tính thuần nội bộ, 1 impl) có cần tạo interface riêng không?
+    static final Boolean Q3_PURE_INTERNAL_MATH_NEEDS_INTERFACE = null;
 }
 
 /* ANSWER Q1:
@@ -91,13 +131,5 @@ public class Ex01_GatewayDirection {
  */
 
 /* ANSWER Q3:
- *
- */
-
-/* ANSWER Q5:
- *
- */
-
-/* ANSWER Q6:
  *
  */

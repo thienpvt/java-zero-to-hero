@@ -42,7 +42,7 @@ Trên `solutions`, module xanh toàn bộ. Trên `exercises`, test bài tập c�
 | [ ] | [d18_singleton](src/main/java/phase03/d18_singleton/) | Singleton |
 | [ ] | [d19_clean_code](src/main/java/phase03/d19_clean_code/) | Clean Code Fundamentals |
 | [ ] | [d20_testability](src/main/java/phase03/d20_testability/) | Testability |
-| [ ] | [d21_capstone](src/main/java/phase03/d21_capstone/) | Order-service architecture |
+| [ ] | [d21_capstone](src/main/java/phase03/d21_capstone/) | Order-service architecture & Pattern Selection (Cases 1–4) |
 
 Gợi ý: học `d19_clean_code` và `d20_testability` trước, rồi `d01`–`d09`, `d10`–`d18` và cuối cùng `d21_capstone`.
 
@@ -55,16 +55,18 @@ Caller → OrderApplicationService → PricingPolicy (logic thuần)
                                  → EventPublisher (hệ sự kiện ngoài)
 ```
 
-`CoupledOrderServiceTest` ghi lại tổng tiền, charge, lưu đơn và event trước refactor; `CheckoutTest` kiểm cùng hành vi và lỗi sau refactor. Charge thành công nhưng `save` báo lỗi trả `SAVE_OUTCOME_UNKNOWN` cùng payment reference: repository có thể đã commit trước khi response mất. Publish báo lỗi giữ đơn đã lưu và trả `PUBLISH_OUTCOME_UNKNOWN`: event có thể đã đến người nhận. Không retry mù toàn bộ checkout. Retry charge về sau cần idempotency key; publish tin cậy cần outbox ghi event cùng transaction với đơn rồi phát lại có xử lý trùng. Không bọc network call bằng `@Transactional` và coi đó là giao dịch phân tán.
+`CoupledOrderServiceTest` ghi lại tổng tiền, charge, lưu đơn và event trước refactor; `CheckoutTest` kiểm chứng hành vi sau refactor, các nhánh lỗi biên và chống trừ tiền lặp qua `idempotencyKey`. Charge thành công nhưng `save` báo lỗi trả `SAVE_OUTCOME_UNKNOWN` cùng payment reference: repository có thể đã commit trước khi response mất. Publish báo lỗi giữ đơn đã lưu và trả `PUBLISH_OUTCOME_UNKNOWN`: event có thể đã đến người nhận. Không retry mù toàn bộ checkout. Retry an toàn dựa trên `idempotencyKey` cho các đơn đã xác nhận; publish tin cậy ở hệ phân tán cần Transactional Outbox ghi event cùng transaction cục bộ với đơn rồi phát lại có xử lý trùng. Không bọc network call bằng `@Transactional` và coi đó là giao dịch phân tán.
 
-Chỉ các hệ ngoài có port để thay bằng fake; tính giá thuần test trực tiếp. Bài mẫu chưa triển khai refund, inventory, invoice PDF, HTTP hay broker thật: thêm boundary tương ứng khi yêu cầu và failure policy cụ thể xuất hiện.
+Chỉ các hệ ngoài có port để thay bằng fake; tính giá thuần test trực tiếp.
 
-## Chọn pattern: bốn tình huống
+## Chọn pattern: bốn tình huống (`PatternSelectionLab`)
 
-1. **CreditCard, BankTransfer, Wallet** — `Strategy` ở [d10_strategy](src/main/java/phase03/d10_strategy/) khi nhiều quy tắc thanh toán đổi độc lập; `Factory` ở [d11_factory](src/main/java/phase03/d11_factory/) chỉ khi dữ liệu runtime quyết định loại được tạo. Hai nhánh ổn định thì `if` dễ đọc hơn.
-2. **Logging, metrics, authorization** — `Decorator` ở [d14_decorator](src/main/java/phase03/d14_decorator/) thêm hành vi cùng interface; `Proxy` ở [d17_proxy](src/main/java/phase03/d17_proxy/) kiểm soát quyền truy cập. AOP chỉ đáng dùng khi chính sách xuyên nhiều service; nhớ self-invocation bỏ qua proxy.
-3. **Ba payment providers** — `Adapter` ở [d13_adapter](src/main/java/phase03/d13_adapter/) giữ SDK ngoài khỏi nghiệp vụ; mỗi provider chuyển dữ liệu sang một hợp đồng ứng dụng. Không tạo adapter nếu chỉ gọi một API ổn định và không có boundary cần test.
-4. **CSV, JSON, XML cùng read → validate → transform → persist** — `Template Method` ở [d16_template_method](src/main/java/phase03/d16_template_method/) khi lịch bước cố định; `Strategy` khi cần hoán đổi bước lúc chạy. Nhiều override points làm hierarchy khó hiểu.
+Package `d21_capstone` kèm thêm `PatternSelectionLab` và `PatternSelectionLabTest` để thực hành trực tiếp bốn tình huống chọn pattern trong giáo trình:
+
+1. **CreditCard, BankTransfer, Wallet** — `Strategy` ở [d10_strategy](src/main/java/phase03/d10_strategy/) khi nhiều quy tắc phí/thanh toán đổi độc lập; `Factory` ở [d11_factory](src/main/java/phase03/d11_factory/) khi dữ liệu runtime quyết định biến thể được chọn. Hai nhánh ổn định thì `if` dễ đọc hơn.
+2. **Logging, metrics, authorization** — `Proxy` ở [d17_proxy](src/main/java/phase03/d17_proxy/) chặn truy cập trái phép trước khi vào nghiệp vụ; `Decorator` ở [d14_decorator](src/main/java/phase03/d14_decorator/) xếp chồng hành vi quan sát (logging, metrics) quanh cùng interface. AOP chỉ đáng dùng khi chính sách lặp lại trên nhiều service; lưu ý self-invocation bỏ qua proxy.
+3. **Ba payment providers** — `Adapter` ở [d13_adapter](src/main/java/phase03/d13_adapter/) giữ SDK ngoài khỏi nghiệp vụ; mỗi provider dịch dữ liệu và mã lỗi riêng sang hợp đồng port chung. Không tạo adapter nếu chỉ gọi một API ổn định và không có boundary cần cô lập.
+4. **CSV, JSON, XML cùng read → validate → transform → persist** — `Template Method` ở [d16_template_method](src/main/java/phase03/d16_template_method/) khi khung trình tự cố định lúc biên dịch; `Strategy` / pipeline kết hợp collaborator khi cần hoán đổi từng bước độc lập lúc runtime. Nhiều override points làm hierarchy dễ vỡ.
 
 Mỗi lựa chọn cần trả lời: bỏ pattern đi thì vấn đề cụ thể nào xuất hiện ngay bây giờ? Nếu chưa có, giữ code đơn giản.
 

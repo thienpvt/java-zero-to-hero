@@ -1,42 +1,90 @@
 package phase03.d07_composition;
 
 /**
- * Composition — Bài 2: Template Method và Strategy
+ * Composition — Bài 2: Template Method (inheritance) vs Strategy (composition)
  * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 7, câu 5.
+ * Nguồn: 03-clean-code-design-patterns.md, mục 7 (Composition vs Inheritance), câu 5.
  * Cần làm trước: Ex01_ReuseWithoutIsA.
  * Cách làm: chạy test trong Ex02_TemplateVsStrategyTradeoffTest bằng nút ▶ (Ctrl+Shift+F10).
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
- * Ví dụ Q5 [DỰ ĐOÁN + CODE] Trade-off giữa hai cách?
- *   Bắt đầu   : điền Q5_HYBRID_TRADEOFF, rồi cài ba subclass bước và {@code StrategyImporter.importData}
- *               gọi ba bước của strategy theo cùng thứ tự.
- *   Kiểm chứng: chạy q05_sameResultBothWays và q05_strategySwappableAtRuntime.
- *   Hoàn thành khi: hai test xanh và cả hai đường cho cùng chuỗi kết quả.
+ * Q5 [DỰ ĐOÁN + CODE] Template Method dùng inheritance; Strategy dùng composition. Trade-off là gì?
+ *   Bắt đầu   : điền hằng số {@code Q5_TEMPLATE_VS_STRATEGY} bằng một giá trị của {@code Tradeoff}
+ *               (thay {@code null}). Sau đó cài đặt {@code CsvTemplateImporter} (kế thừa
+ *               {@code AbstractImporter}) và {@code StrategyImporter(Reader, Validator, Persister)}.
+ *   Kiểm chứng: chạy các test {@code q05_*}.
+ *   Code      :
+ *               <ul>
+ *                 <li>{@code CsvTemplateImporter.read()} trả về {@code "csv-row"}.</li>
+ *                 <li>{@code CsvTemplateImporter.validate(raw)} ném {@code IllegalArgumentException}
+ *                     nếu {@code raw == null || raw.isBlank()}, ngược lại trả về {@code "valid:" + raw}.</li>
+ *                 <li>{@code CsvTemplateImporter.persist(valid)} ném {@code IllegalArgumentException}
+ *                     nếu {@code valid == null || valid.isBlank()}, ngược lại trả về {@code "saved:" + valid}.</li>
+ *                 <li>{@code StrategyImporter(Reader, Validator, Persister)}: constructor ném
+ *                     {@code IllegalArgumentException} nếu bất kỳ tham số nào {@code null}.
+ *                     {@code importData()} gọi {@code reader.read()}, kiểm tra kết quả không
+ *                     {@code null}/blank (ném {@code IllegalArgumentException} nếu rỗng), gọi
+ *                     {@code validator.validate(raw)}, kiểm tra không {@code null}/blank (ném
+ *                     {@code IllegalArgumentException} nếu rỗng), rồi trả về
+ *                     {@code persister.persist(valid)}.</li>
+ *               </ul>
+ *   Hoàn thành khi: mọi test {@code q05_*} xanh và viết xong khối {@code ANSWER Q5}.
  */
 public class Ex02_TemplateVsStrategyTradeoff {
 
-    /** Trade-off chính giữa hai cách. */
+    /** Trade-off chính giữa Template Method và Strategy. */
     public enum Tradeoff {
         NONE,
         FIXED_SKELETON_VS_SWAPPABLE_STEPS,
         TEMPLATE_IS_ALWAYS_FASTER
     }
 
-    // Q5 — trade-off giữa Template Method và Strategy.
-    static final Tradeoff Q5_HYBRID_TRADEOFF = null;
+    /** Template Method: khung thuật toán cố định ở lớp cha, lớp con override từng bước. */
+    public abstract static class AbstractImporter {
 
-    /** Ba bước, tách khỏi lịch chạy. */
-    public interface ImportSteps {
+        public final String importData() {
+            String raw = read();
+            String valid = validate(raw);
+            return persist(valid);
+        }
+
+        protected abstract String read();
+
+        protected abstract String validate(String raw);
+
+        protected abstract String persist(String valid);
+    }
+
+    /** Bước đọc dữ liệu cho StrategyImporter. */
+    @FunctionalInterface
+    public interface Reader {
 
         String read();
+    }
+
+    /** Bước kiểm tra dữ liệu cho StrategyImporter. */
+    @FunctionalInterface
+    public interface Validator {
 
         String validate(String raw);
+    }
+
+    /** Bước lưu dữ liệu cho StrategyImporter. */
+    @FunctionalInterface
+    public interface Persister {
 
         String persist(String valid);
     }
 
-    /** Template Method: lịch cố định trong class cha. */
-    public static final class CsvImporter extends Ex01_ReuseWithoutIsA.AbstractImporter {
+    /**
+     * Cài đặt cố định theo Template Method cho nguồn CSV.
+     *
+     * <p>Định dạng chuẩn: {@code read()} -&gt; {@code "csv-row"};
+     * {@code validate(raw)} -&gt; {@code "valid:" + raw} (từ chối null/blank);
+     * {@code persist(valid)} -&gt; {@code "saved:" + valid} (từ chối null/blank).
+     */
+    public static final class CsvTemplateImporter extends AbstractImporter {
 
         @Override
         protected String read() {
@@ -54,19 +102,36 @@ public class Ex02_TemplateVsStrategyTradeoff {
         }
     }
 
-    /** Strategy: cùng lịch, nhưng các bước là field đổi được. */
+    /**
+     * Cài đặt theo Strategy + Composition: các bước được đưa vào qua constructor và có thể
+     * thay thế độc lập ở runtime.
+     */
     public static final class StrategyImporter {
 
-        private final ImportSteps steps;
+        private final Reader reader;
+        private final Validator validator;
+        private final Persister persister;
 
-        public StrategyImporter(ImportSteps steps) {
-            this.steps = steps;
+        public StrategyImporter(Reader reader, Validator validator, Persister persister) {
+            if (reader == null || validator == null || persister == null) {
+                throw new IllegalArgumentException("Reader, Validator và Persister phải khác null.");
+            }
+            this.reader = reader;
+            this.validator = validator;
+            this.persister = persister;
         }
 
+        /**
+         * Chạy pipeline {@code read -> validate -> persist}; ném {@code IllegalArgumentException}
+         * nếu dữ liệu đọc được hoặc kết quả validate là {@code null} hoặc blank.
+         */
         public String importData() {
             throw new UnsupportedOperationException("TODO Q5");
         }
     }
+
+    // Q5 — trade-off giữa Template Method và Strategy.
+    static final Tradeoff Q5_TEMPLATE_VS_STRATEGY = null;
 }
 
 /* ANSWER Q5:

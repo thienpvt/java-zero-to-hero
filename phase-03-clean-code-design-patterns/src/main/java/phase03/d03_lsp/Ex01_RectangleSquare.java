@@ -1,49 +1,62 @@
 package phase03.d03_lsp;
 
+import java.util.AbstractList;
+import java.util.List;
+
 /**
- * LSP — Bài 1: Rectangle và Square
- * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 3 (Liskov Substitution Principle), câu 1, 2, 3, 5.
+ * LSP — Bài 1: Rectangle/Square và Behavioral Contract
+ *
+ * Nguồn: 03-clean-code-design-patterns.md, mục 3 (Liskov Substitution Principle), câu 1–3.
  * Cần làm trước: d02_ocp.
- * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_RectangleSquareTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: làm lần lượt từng câu; chạy test trong {@code Ex01_RectangleSquareTest} bằng nút ▶ (Ctrl+Shift+F10).
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
- * Q1 [TỰ TRẢ LỜI] LSP khác inheritance syntax như thế nào?
- *   Bắt đầu   : viết khối ANSWER Q1.
- *   Hoàn thành khi: ANSWER Q1 tách "extends biên dịch được" khỏi "caller không phải đổi kỳ vọng".
+ * Q1 [CODE + TỰ TRẢ LỜI] LSP khác inheritance syntax như thế nào?
+ *   Bắt đầu   : so sánh {@code BrokenSquare extends MutableRectangle} (biên dịch hoàn toàn hợp lệ)
+ *               với hai lớp độc lập {@code Rectangle} và {@code Square} cùng cài {@code Shape}.
+ *               Cài đặt constructor validation và {@code areaMm2()} cho {@code Rectangle} và
+ *               {@code Square}.
+ *   Code      :
+ *               - {@code Rectangle(int widthMm, int heightMm)}: ném {@code IllegalArgumentException}
+ *                 nếu {@code widthMm <= 0} hoặc {@code heightMm <= 0}; {@code areaMm2()} trả
+ *                 {@code (long) widthMm * heightMm}.
+ *               - {@code Square(int sideMm)}: ném {@code IllegalArgumentException} nếu
+ *                 {@code sideMm <= 0}; {@code areaMm2()} trả {@code (long) sideMm * sideMm}.
+ *   Kiểm chứng: chạy {@code q01_immutableShapesPreserveContract}.
+ *   Hoàn thành khi: test q01 xanh + viết xong khối ANSWER Q1 tách "extends biên dịch được" khỏi
+ *               "giữ đúng behavioral contract với caller".
  * <p>
- * Q2 [DỰ ĐOÁN] Rectangle/Square problem thể hiện vấn đề gì?
- *   Bắt đầu   : điền Q2_SQUARE_IS_LSP_SUBTYPE.
- *   Kiểm chứng: chạy q02_prediction và q02_growWidthBreaksRectangle.
- *   Hoàn thành khi: q02_prediction xanh và ANSWER Q2 nói được caller giả định width và height độc lập.
+ * Q2 [DỰ ĐOÁN + TỰ TRẢ LỜI] Rectangle/Square problem thể hiện vấn đề gì?
+ *   Bắt đầu   : đọc {@code MutableRectangle}, {@code BrokenSquare extends MutableRectangle}, và hàm
+ *               {@code resizeWidthToFiveHeightToFour(MutableRectangle rect)} bên dưới.
+ *               Caller kỳ vọng sau {@code setWidth(5)} và {@code setHeight(4)} thì diện tích là 20.
+ *               Nếu truyền {@code new BrokenSquare(2)} vào hàm đó, giá trị thực tế trả về là bao
+ *               nhiêu? Điền {@code Q2_ACTUAL_AREA_AFTER_RESIZE} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q02_brokenSquareArea_prediction}.
+ *   Hoàn thành khi: test q02 xanh + viết xong khối ANSWER Q2 giải thích vì sao
+ *               {@code BrokenSquare} phá postcondition của {@code setWidth}/{@code setHeight}.
  * <p>
- * Q3 [DỰ ĐOÁN] Subtype throw UnsupportedOperationException cho method của parent là dấu hiệu gì?
- *   Bắt đầu   : điền Q3_UNSUPPORTED_IS_SMELL.
- *   Kiểm chứng: chạy q03_prediction. Ctrl+B trên {@code rotate} xem ai khai báo nó.
- *   Hoàn thành khi: q03_prediction xanh và ANSWER Q3 phân biệt "không hỗ trợ" với "hợp đồng hẹp hơn".
- * <p>
- * Q5 [CODE] Interface quá lớn khiến implementation vi phạm contract thế nào?
- *   Bắt đầu   : cài {@code rotate} và {@code areaMm2} trên {@code Square} sao cho {@code Square}
- *               không còn phải ném exception; nếu hình không xoay được, trả chính diện tích đó.
- *   Kiểm chứng: chạy q05_rotateWorksForBoth.
- *   Hoàn thành khi: q05_rotateWorksForBoth xanh, không đường nào ném UnsupportedOperationException.
+ * Q3 [DỰ ĐOÁN + TỰ TRẢ LỜI] Một subtype throw {@code UnsupportedOperationException} cho method của
+ * parent có thể là dấu hiệu gì?
+ *   Bắt đầu   : đọc {@code ReadOnlyListStub extends AbstractList<String>} và
+ *               {@code appendItemAndReturnSize(List<String>, String)} bên dưới.
+ *               Khi truyền {@code new ReadOnlyListStub()} vào {@code appendItemAndReturnSize}, hàm
+ *               có ném {@code UnsupportedOperationException} không? Điền
+ *               {@code Q3_READ_ONLY_LIST_THROWS_ON_ADD} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q03_readOnlyListStub_prediction}.
+ *   Hoàn thành khi: test q03 xanh + viết xong khối ANSWER Q3 nêu nguyên nhân: hợp đồng của parent
+ *               chứa thao tác ghi mà subtype không thể giữ.
  */
 public class Ex01_RectangleSquare {
 
-    /** Hình có diện tích và có thể xoay mà không đổi diện tích. */
-    public interface Shape {
+    /** Cho sẵn, không sửa: base class có invariant width và height độc lập. */
+    public static class MutableRectangle {
 
-        long areaMm2();
+        protected int width;
+        protected int height;
 
-        /** Trả diện tích sau khi xoay. */
-        long rotate();
-    }
-
-    public static final class Rectangle implements Shape {
-
-        private int width;
-        private int height;
-
-        public Rectangle(int width, int height) {
+        public MutableRectangle(int width, int height) {
             this.width = width;
             this.height = height;
         }
@@ -52,50 +65,107 @@ public class Ex01_RectangleSquare {
             this.width = width;
         }
 
-        @Override
-        public long areaMm2() {
-            return (long) width * height;
+        public void setHeight(int height) {
+            this.height = height;
         }
 
-        @Override
-        public long rotate() {
-            throw new UnsupportedOperationException("TODO Q5");
+        public int area() {
+            return width * height;
         }
     }
 
+    /**
+     * Cho sẵn, không sửa: biên dịch hợp lệ với {@code extends MutableRectangle}, nhưng phá vỡ kỳ vọng
+     * của caller rằng đổi {@code width} không làm đổi {@code height}.
+     */
+    public static final class BrokenSquare extends MutableRectangle {
+
+        public BrokenSquare(int side) {
+            super(side, side);
+        }
+
+        @Override
+        public void setWidth(int width) {
+            this.width = width;
+            this.height = width;
+        }
+
+        @Override
+        public void setHeight(int height) {
+            this.width = height;
+            this.height = height;
+        }
+    }
+
+    /** Caller giả định {@code width} và {@code height} độc lập nên kỳ vọng kết quả 5 * 4 = 20. */
+    static int resizeWidthToFiveHeightToFour(MutableRectangle rect) {
+        rect.setWidth(5);
+        rect.setHeight(4);
+        return rect.area();
+    }
+
+    /** List chỉ đọc kế thừa {@code AbstractList}: {@code add} ném {@code UnsupportedOperationException}. */
+    static final class ReadOnlyListStub extends AbstractList<String> {
+
+        private final List<String> backing = List.of("seed");
+
+        @Override
+        public String get(int index) {
+            return backing.get(index);
+        }
+
+        @Override
+        public int size() {
+            return backing.size();
+        }
+    }
+
+    static int appendItemAndReturnSize(List<String> list, String item) {
+        list.add(item);
+        return list.size();
+    }
+
+    /** Contract đúng: chỉ hứa diện tích bất biến, không ép hình vuông phải thừa kế hình chữ nhật. */
+    public interface Shape {
+        long areaMm2();
+    }
+
+    /** Hình chữ nhật bất biến, không chia sẻ hệ thống kế thừa với {@code Square}. */
+    public static final class Rectangle implements Shape {
+
+        private final int widthMm;
+        private final int heightMm;
+
+        public Rectangle(int widthMm, int heightMm) {
+            throw new UnsupportedOperationException("TODO Q1");
+        }
+
+        @Override
+        public long areaMm2() {
+            throw new UnsupportedOperationException("TODO Q1");
+        }
+    }
+
+    /** Hình vuông bất biến cài trực tiếp {@code Shape}. */
     public static final class Square implements Shape {
 
-        private final int side;
+        private final int sideMm;
 
-        public Square(int side) {
-            this.side = side;
+        public Square(int sideMm) {
+            throw new UnsupportedOperationException("TODO Q1");
         }
 
         @Override
         public long areaMm2() {
-            throw new UnsupportedOperationException("TODO Q5");
-        }
-
-        @Override
-        public long rotate() {
-            throw new UnsupportedOperationException("TODO Q5");
+            throw new UnsupportedOperationException("TODO Q1");
         }
     }
 
-    // Q2 — Square có phải subtype đúng LSP của Rectangle trong ví dụ này.
-    static final Boolean Q2_SQUARE_IS_LSP_SUBTYPE = null;
+    // Q2 — Kết quả thực tế khi gọi resizeWidthToFiveHeightToFour(new BrokenSquare(2)).
+    static final Integer Q2_ACTUAL_AREA_AFTER_RESIZE = null;
 
-    // Q3 — ném UnsupportedOperationException cho method của parent là dấu hiệu xấu.
-    static final Boolean Q3_UNSUPPORTED_IS_SMELL = null;
-
-    /** Cho sẵn: caller giả định width và height độc lập. */
-    static long growWidth(Shape shape, int delta) {
-        if (!(shape instanceof Rectangle rectangle)) {
-            throw new IllegalArgumentException("Chỉ nhận Rectangle.");
-        }
-        rectangle.setWidth(delta);
-        return rectangle.areaMm2();
-    }
+    // Q3 — appendItemAndReturnSize(new ReadOnlyListStub(), "x") có ném UnsupportedOperationException không?
+    static final Boolean Q3_READ_ONLY_LIST_THROWS_ON_ADD = null;
 }
 
 /* ANSWER Q1:
@@ -107,9 +177,5 @@ public class Ex01_RectangleSquare {
  */
 
 /* ANSWER Q3:
- *
- */
-
-/* ANSWER Q5:
  *
  */
