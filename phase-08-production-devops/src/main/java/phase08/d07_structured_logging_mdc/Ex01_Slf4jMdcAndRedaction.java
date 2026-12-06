@@ -204,31 +204,31 @@ public final class Ex01_Slf4jMdcAndRedaction {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * MDC cua SLF4J luu map theo ThreadLocal tren moi worker thread. Trong mo hinh thread pool,
- * thread duoc tai su dung cho request tiep theo; neu quen xoa MDC trong finally, log cua request sau
- * se bi gan nham traceId/userId cu cua request truoc.
+ * MDC của SLF4J lưu map theo ThreadLocal trên mỗi worker thread. Trong mô hình thread pool,
+ * thread được tái sử dụng cho request tiếp theo; nếu quên xóa MDC trong finally, log của request sau
+ * sẽ bị gắn nhầm traceId/userId cũ của request trước.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Phep cong chuoi "Payload: " + obj duoc Java tinh gia tri truoc khi goi method log.debug(...),
- * nghia la van cap phat StringBuilder va goi obj.toString() ngay ca khi level DEBUG dang tat.
- * Parameterized logging log.debug("Payload: {}", obj) chi format chuoi neu DEBUG thuc su duoc bat.
+ * Phép cộng chuỗi "Payload: " + obj được Java tính giá trị trước khi gọi method log.debug(...),
+ * nghĩa là vẫn cấp phát StringBuilder và gọi obj.toString() ngay cả khi level DEBUG đang tắt.
+ * Parameterized logging log.debug("Payload: {}", obj) chỉ format chuỗi nếu DEBUG thực sự được bật.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Structured logging (JSON hoac key=value nhat quan) giup he thong thu thap log (Loki/ELK)
- * danh index va loc chinh xac theo traceId, status, userId hoac errorCode thay vi dung regex
- * de doan trong van ban tu do nhieu dong de bi vo khi co stack trace.
+ * Structured logging (JSON hoặc key=value nhất quán) giúp hệ thống thu thập log (Loki/ELK)
+ * đánh index và lọc chính xác theo traceId, status, userId hoặc errorCode thay vì dùng regex
+ * dễ đoán sai trong văn bản tự do nhiều dòng dễ bị vỡ khi có stack trace.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Tuyet doi khong ghi password, JWT/OAuth token, API key, cookie phien, ma PIN/OTP, so the thanh toan (PCI)
- * hoac du lieu dinh danh nhay cam (CCCD, ho chieu) o dang tho ra log.
+ * Tuyệt đối không ghi password, JWT/OAuth token, API key, cookie phiên, mã PIN/OTP, số thẻ thanh toán (PCI)
+ * hoặc dữ liệu định danh nhạy cảm (CCCD, hộ chiếu) ở dạng thô ra log.
  * SOLUTION-END
  */

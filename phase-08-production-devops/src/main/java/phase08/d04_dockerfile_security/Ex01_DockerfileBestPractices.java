@@ -247,31 +247,31 @@ public final class Ex01_DockerfileBestPractices {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Khong. Shell form tao tien trinh /bin/sh -c lam PID 1 va java tro thanh tien trinh con.
- * /bin/sh thuong khong chuyen tiep SIGTERM xuong java, khien container treo het thoi gian cho
- * roi bi SIGKILL (exit 137) ma khong kip chay graceful shutdown. Phai dung exec form ["java", ...].
+ * Không. Shell form tạo tiến trình /bin/sh -c làm PID 1 và java trở thành tiến trình con.
+ * /bin/sh thường không chuyển tiếp SIGTERM xuống java, khiến container treo hết thời gian chờ
+ * rồi bị SIGKILL (exit 137) mà không kịp chạy graceful shutdown. Phải dùng exec form ["java", ...].
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Co. Docker cache tung layer tuan tu: khi COPY src/ thay doi o moi lan sua code Java,
- * moi layer phia sau (bao gom buoc tai dependency Maven) deu bi vo hieu hoa cache va phai tai lai.
- * Phai COPY pom.xml va chay dependency:go-offline truoc roi moi COPY src/.
+ * Có. Docker cache từng layer tuần tự: khi COPY src/ thay đổi ở mỗi lần sửa code Java,
+ * mọi layer phía sau (bao gồm bước tải dependency Maven) đều bị vô hiệu hóa cache và phải tải lại.
+ * Phải COPY pom.xml và chạy dependency:go-offline trước rồi mới COPY src/.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Multi-stage tach rieng image JDK nang ne (chua compiler, Maven, source code) khoi image runtime
- * chi co JRE va file JAR, giup giam manh dung luong image va loai bo cong cu tan cong (curl, shell, javac)
- * khoi container production.
+ * Multi-stage tách riêng image JDK nặng nề (chứa compiler, Maven, source code) khỏi image runtime
+ * chỉ có JRE và file JAR, giúp giảm mạnh dung lượng image và loại bỏ công cụ tấn công (curl, shell, javac)
+ * khỏi container production.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Neu ung dung bi lo hong thuc thi ma hoac ghi file, chay bang USER root (UID 0) tang nguy co leo thang
- * dac quyen khi container escape hoac ghi de du lieu nhay cam tren volume mount tu host.
+ * Nếu ứng dụng bị lỗ hổng thực thi mã hoặc ghi file, chạy bằng USER root (UID 0) tăng nguy cơ leo thang
+ * đặc quyền khi container escape hoặc ghi đè dữ liệu nhạy cảm trên volume mount từ host.
  * SOLUTION-END
  */

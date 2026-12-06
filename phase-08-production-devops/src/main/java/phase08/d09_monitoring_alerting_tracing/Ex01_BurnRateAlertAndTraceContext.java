@@ -166,29 +166,29 @@ public final class Ex01_BurnRateAlertAndTraceContext {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Error budget = (1 - 0.999) * 43,200 phut = 0.001 * 43,200 = 43.2 phut downtime tuong duong trong 30 ngay.
+ * Error budget = (1 - 0.999) * 43,200 phút = 0.001 * 43,200 = 43.2 phút downtime tương đương trong 30 ngày.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Khong hop le. Dac ta W3C Trace Context cam trace-id hoac parent-id toan so 0;
- * parser phai tu choi header nay va khong truyen no thanh hop le sang downstream.
+ * Không hợp lệ. Đặc tả W3C Trace Context cấm trace-id hoặc parent-id toàn số 0;
+ * parser phải từ chối header này và không truyền nó thành hợp lệ sang downstream.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * RED (Rate, Errors, Duration) dung cho service nhan request; USE (Utilization, Saturation, Errors)
- * dung cho tai nguyen ha tang/pool nhu CPU, disk, connection pool. Alert nen bat theo symptom
- * (nhu error budget burn rate o nhieu cua so thoi gian) thay vi nguong CPU tinh de tranh bao dong gia.
+ * RED (Rate, Errors, Duration) dùng cho service nhận request; USE (Utilization, Saturation, Errors)
+ * dùng cho tài nguyên hạ tầng/pool như CPU, disk, connection pool. Alert nên bắt theo symptom
+ * (như error budget burn rate ở nhiều cửa sổ thời gian) thay vì ngưỡng CPU tĩnh để tránh báo động giả.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Metric phat hien trieu chung (p99 tang hoac burn rate vuot nguong), traceparent giu nguyen traceId
- * xuyen suot Service A -> Service B -> DB voi tung spanId do thoi gian cho moi hop, con MDC gan traceId
- * vao tung dong log de xem chi tiet loi cua dung request do.
+ * Metric phát hiện triệu chứng (p99 tăng hoặc burn rate vượt ngưỡng), traceparent giữ nguyên traceId
+ * xuyên suốt Service A -> Service B -> DB với từng spanId đo thời gian cho mỗi hop, còn MDC gắn traceId
+ * vào từng dòng log để xem chi tiết lỗi của đúng request đó.
  * SOLUTION-END
  */

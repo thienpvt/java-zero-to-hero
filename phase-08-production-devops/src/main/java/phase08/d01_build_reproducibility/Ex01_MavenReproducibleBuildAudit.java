@@ -199,31 +199,31 @@ public final class Ex01_MavenReproducibleBuildAudit {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Thu tu pha chinh trong Maven default lifecycle khi chay mvn verify la:
+ * Thứ tự pha chính trong Maven default lifecycle khi chạy mvn verify là:
  * validate -> compile -> test -> package -> verify.
- * Pha verify chay cac kiem tra tich hop/kiem toan tren goi artifact sau khi package xong.
+ * Pha verify chạy các kiểm tra tích hợp/kiểm toán trên gói artifact sau khi package xong.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Maven chon 1.5.0 theo quy tac "nearest definition wins" (duong dan ngan nhat tinh tu root POM).
- * shared-core:1.5.0 nam o do sau 1 (khai bao truc tiep), ngan hon shared-core:2.0.0 o do sau 2 qua lib-b.
+ * Maven chọn 1.5.0 theo quy tắc "nearest definition wins" (đường dẫn ngắn nhất tính từ root POM).
+ * shared-core:1.5.0 nằm ở độ sâu 1 (khai báo trực tiếp), ngắn hơn shared-core:2.0.0 ở độ sâu 2 qua lib-b.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * dependencyManagement chi khai bao phien ban va scope chuan cho cac module con ke thua,
- * khong tu dong keo thu vien vao classpath. dependencies moi la noi thuc su them thu vien
- * vao module; module con co the bo <version> de nhan dung phien ban da khoa trong dependencyManagement.
+ * dependencyManagement chỉ khai báo phiên bản và scope chuẩn cho các module con kế thừa,
+ * không tự động kéo thư viện vào classpath. dependencies mới là nơi thực sự thêm thư viện
+ * vào module; module con có thể bỏ <version> để nhận đúng phiên bản đã khóa trong dependencyManagement.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Neu khong dung mvnw, may moi co the dung phien ban Maven khac nhau voi plugin mac dinh khac nhau.
- * Neu khong pin version dependency/plugin (hoac dung LATEST/RELEASE/SNAPSHOT), repository tu xa co the
- * phan giai ra phien ban moi hon sau 6 thang, thay doi bytecode hoac hanh vi runtime du cung commit.
+ * Nếu không dùng mvnw, máy mới có thể dùng phiên bản Maven khác nhau với plugin mặc định khác nhau.
+ * Nếu không pin version dependency/plugin (hoặc dùng LATEST/RELEASE/SNAPSHOT), repository từ xa có thể
+ * phân giải ra phiên bản mới hơn sau 6 tháng, thay đổi bytecode hoặc hành vi runtime dù cùng commit.
  * SOLUTION-END
  */

@@ -102,31 +102,31 @@ public final class Ex01_ProcessSignalsAndJvmMemory {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Linux tra ma thoat 128 + signal khi tien trinh chet boi signal chua duoc xu ly:
- * SIGTERM (15) -> 128 + 15 = 143; SIGKILL (9, bao gom kernel OOMKiller) -> 128 + 9 = 137.
+ * Linux trả mã thoát 128 + signal khi tiến trình chết bởi signal chưa được xử lý:
+ * SIGTERM (15) -> 128 + 15 = 143; SIGKILL (9, bao gồm kernel OOMKiller) -> 128 + 9 = 137.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Khong an toan. Ngoai Heap (-Xmx), JVM con dung Metaspace, Thread Stacks (so thread * -Xss),
- * Code Cache, Direct Buffers va native memory cua GC/JNI. Khi tong RSS vuot 512 MiB,
- * cgroup OOMKiller se giet JVM bang SIGKILL (exit 137).
+ * Không an toàn. Ngoài Heap (-Xmx), JVM còn dùng Metaspace, Thread Stacks (số thread * -Xss),
+ * Code Cache, Direct Buffers và native memory của GC/JNI. Khi tổng RSS vượt 512 MiB,
+ * cgroup OOMKiller sẽ giết JVM bằng SIGKILL (exit 137).
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Moi socket TCP, file mo, JAR va pipe deu chiem mot file descriptor (FD). Khi dat nguong ulimit -n
- * hoac ro ri socket CLOSE_WAIT do khong dong HTTP/DB stream, kernel tu choi mo ket noi moi voi loi
- * "Too many open files" (EMFILE) du CPU va RAM van con du.
+ * Mỗi socket TCP, file mở, JAR và pipe đều chiếm một file descriptor (FD). Khi đạt ngưỡng ulimit -n
+ * hoặc rò rỉ socket CLOSE_WAIT do không đóng HTTP/DB stream, kernel từ chối mở kết nối mới với lỗi
+ * "Too many open files" (EMFILE) dù CPU và RAM vẫn còn dư.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * SIGTERM (15) cho phep JVM chay shutdown hook, ngung nhan traffic moi, doi request dang chay
- * va dong connection pool / flush file buffer sach se. SIGKILL (9) cham dut tien trinh ngay lap tuc
- * o muc kernel, bo qua moi cleanup va co the lam dut ket noi giua chung hoac hong file ghi do.
+ * SIGTERM (15) cho phép JVM chạy shutdown hook, ngừng nhận traffic mới, đợi request đang chạy
+ * và đóng connection pool / flush file buffer sạch sẽ. SIGKILL (9) chấm dứt tiến trình ngay lập tức
+ * ở mức kernel, bỏ qua mọi cleanup và có thể làm đứt kết nối giữa chừng hoặc hỏng file ghi dở.
  * SOLUTION-END
  */

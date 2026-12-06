@@ -196,31 +196,31 @@ public final class Ex01_ComposeReadinessAndNetworking {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Khong. depends_on dang ngan chi doi container dich chuyen sang trang thai started/running,
- * khong kiem tra PostgreSQL da chay xong initdb hay mo cong 5432 chua. Phai khai bao healthcheck
- * (nhu pg_isready) va dung condition: service_healthy.
+ * Không. depends_on dạng ngắn chỉ đợi container đích chuyển sang trạng thái started/running,
+ * không kiểm tra PostgreSQL đã chạy xong initdb hay mở cổng 5432 chưa. Phải khai báo healthcheck
+ * (như pg_isready) và dùng condition: service_healthy.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Khong. Trong bridge network, moi container co loopback rieng nen localhost trong container app
- * tro vao chinh app. Phai ket noi qua ten service trong Compose nhu postgres:5432.
+ * Không. Trong bridge network, mỗi container có loopback riêng nên localhost trong container app
+ * trỏ vào chính app. Phải kết nối qua tên service trong Compose như postgres:5432.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Du lieu ghi trong container writable layer se mat sach khi docker compose down xoa container.
- * Named volume ton tai doc lap voi vong doi container: giu nguyen du lieu qua docker compose down
- * va chi bi xoa khi chay kem co -v.
+ * Dữ liệu ghi trong container writable layer sẽ mất sạch khi docker compose down xóa container.
+ * Named volume tồn tại độc lập với vòng đời container: giữ nguyên dữ liệu qua docker compose down
+ * và chỉ bị xóa khi chạy kèm cờ -v.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Docker Compose quan ly cac container tren mot host don le cho dev/test, thieu scheduling da node,
- * tu dong rescale/reschedule khi node chet, rolling update khong gian doan va quan ly secret tap trung
- * nhu Kubernetes hoac ECS.
+ * Docker Compose quản lý các container trên một host đơn lẻ cho dev/test, thiếu scheduling đa node,
+ * tự động rescale/reschedule khi node chết, rolling update không gián đoạn và quản lý secret tập trung
+ * như Kubernetes hoặc ECS.
  * SOLUTION-END
  */

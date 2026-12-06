@@ -331,33 +331,33 @@ public final class Ex01_ProbesConfigAndGracefulDrain {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Khong. Khi Readiness probe tra 503, Kubernetes chi rut pod ra khoi danh sach Service endpoints
- * de Load Balancer ngung gui traffic moi toi pod do, khong kill hay restart container.
- * Chi khi Liveness (hoac Startup) probe that bai qua nguong moi restart container.
+ * Không. Khi Readiness probe trả 503, Kubernetes chỉ rút pod ra khỏi danh sách Service endpoints
+ * để Load Balancer ngừng gửi traffic mới tới pod đó, không kill hay restart container.
+ * Chỉ khi Liveness (hoặc Startup) probe thất bại quá ngưỡng mới restart container.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Neu Liveness probe goi SELECT 1 toi PostgreSQL va DB bi cham tam thoi, tat ca cac pod deu
- * fail Liveness va bi Kubernetes restart dong loat (restart storm). Khi khoi dong lai dong loat,
- * cac pod lai tao bao ket noi moi don vao DB dang qua tai, khien su co cang tram trong.
+ * Nếu Liveness probe gọi SELECT 1 tới PostgreSQL và DB bị chậm tạm thời, tất cả các pod đều
+ * fail Liveness và bị Kubernetes restart đồng loạt (restart storm). Khi khởi động lại đồng loạt,
+ * các pod lại tạo bão kết nối mới dồn vào DB đang quá tải, khiến sự cố càng trầm trọng.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Startup probe bao ve ung dung khoi dong cham khong bi liveness giet som. Liveness kiem tra
- * tien trinh JVM co song/khong deadlock (chi kiem tra noi bo). Readiness kiem tra san sang
- * nhan traffic (ket noi DB on va khong dang drain). Validate config fail-fast luc startup giup
- * phat hien thieu secret/sai DB_URL ngay trong CI/deploy thay vi no loi o production khi phuc vu khach.
+ * Startup probe bảo vệ ứng dụng khởi động chậm không bị liveness giết sớm. Liveness kiểm tra
+ * tiến trình JVM có sống/không deadlock (chỉ kiểm tra nội bộ). Readiness kiểm tra sẵn sàng
+ * nhận traffic (kết nối DB ổn và không đang drain). Validate config fail-fast lúc startup giúp
+ * phát hiện thiếu secret/sai DB_URL ngay trong CI/deploy thay vì nổ lỗi ở production khi phục vụ khách.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Rolling Update thay dan tung pod nen tiet kiem tai nguyen nhung phien ban cu va moi chay song song
- * (doi hoi schema DB tuong thich nguoc). Blue-Green ton gap doi compute luc deploy nhung chuyen va
- * rollback tuc thi qua router. Canary chuyen dan phan tram nho traffic (5% -> 25% -> 100%) de giam blast radius.
+ * Rolling Update thay dần từng pod nên tiết kiệm tài nguyên nhưng phiên bản cũ và mới chạy song song
+ * (đòi hỏi schema DB tương thích ngược). Blue-Green tốn gấp đôi compute lúc deploy nhưng chuyển và
+ * rollback tức thì qua router. Canary chuyển dần phần trăm nhỏ traffic (5% -> 25% -> 100%) để giảm blast radius.
  * SOLUTION-END
  */

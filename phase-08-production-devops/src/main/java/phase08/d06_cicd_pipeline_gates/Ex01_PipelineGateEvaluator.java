@@ -138,30 +138,30 @@ public final class Ex01_PipelineGateEvaluator {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Khong an toan. Rebuild lai tu source cho moi moi truong co the tao ra binary/image khac
- * (do dependency moi, thoi diem build khac hoac loi mang) ma chua tung duoc kiem thu o staging.
- * Dung chuan la "build once, promote immutable artifact" bang chinh SHA-256 digest da test.
+ * Không an toàn. Rebuild lại từ source cho mỗi môi trường có thể tạo ra binary/image khác
+ * (do dependency mới, thời điểm build khác hoặc lỗi mạng) mà chưa từng được kiểm thử ở staging.
+ * Đúng chuẩn là "build once, promote immutable artifact" bằng chính SHA-256 digest đã test.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Co. Retry mu quang che giau race condition, deadlock hoac loi phu thuoc thoi gian co that,
- * lam giam tin cay cua bo test va day loi tiem an ra production. Nen quarantine va sua goc re.
+ * Có. Retry mù quáng che giấu race condition, deadlock hoặc lỗi phụ thuộc thời gian có thật,
+ * làm giảm tin cậy của bộ test và đẩy lỗi tiềm ẩn ra production. Nên quarantine và sửa gốc rễ.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Sap xep theo nguyen tac fail-fast (nhanh va re truoc, cham va ton kem sau):
+ * Sắp xếp theo nguyên tắc fail-fast (nhanh và rẻ trước, chậm và tốn kém sau):
  * lint/compile -> unit test -> integration test -> image/CVE scan -> deploy staging -> smoke test -> promote prod.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Network hay runner CI co the bi dut giua chung va phai chay lai buoc deploy, nen script deploy
- * phai idempotent de khong tao trang thai hong khi chay lap. Ngoai ra can co san artifact digest truoc do
- * hoac ke hoach rollback/roll-forward de giam thoi gian gian doan neu su co xay ra.
+ * Network hay runner CI có thể bị đứt giữa chừng và phải chạy lại bước deploy, nên script deploy
+ * phải idempotent để không tạo trạng thái hỏng khi chạy lặp. Ngoài ra cần có sẵn artifact digest trước đó
+ * hoặc kế hoạch rollback/roll-forward để giảm thời gian gián đoạn nếu sự cố xảy ra.
  * SOLUTION-END
  */

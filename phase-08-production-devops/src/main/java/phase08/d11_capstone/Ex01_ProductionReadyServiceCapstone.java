@@ -493,10 +493,10 @@ public final class Ex01_ProductionReadyServiceCapstone {
 
 /* ANSWER B5:
  * SOLUTION-BEGIN
- * Ngay khi shutdown() bat dau, service chuyen sang DRAINING nen GET /health/ready lap tuc tra 503
- * de load balancer ngung gui traffic moi, trong khi van giu cac in-flight request hoan tat truoc khi
- * dong HttpServer. Ket hop voi fail-fast config (chan loi ngay luc khoi dong), MDC/traceparent + redaction
- * (truy vet xuyen suot ma khong lo secret/CRLF) va Micrometer low-cardinality (/api/orders/{id}),
- * he thong co the rolling deploy khong rot request va dieu tra su co nhanh chong tren production.
+ * Ngay khi shutdown() bắt đầu, service chuyển sang DRAINING nên GET /health/ready lập tức trả 503
+ * để load balancer ngừng gửi traffic mới, trong khi vẫn giữ các in-flight request hoàn tất trước khi
+ * đóng HttpServer. Kết hợp với fail-fast config (chặn lỗi ngay lúc khởi động), MDC/traceparent + redaction
+ * (truy vết xuyên suốt mà không lộ secret/CRLF) và Micrometer low-cardinality (/api/orders/{id}),
+ * hệ thống có thể rolling deploy không rớt request và điều tra sự cố nhanh chóng trên production.
  * SOLUTION-END
  */

@@ -168,31 +168,31 @@ public final class Ex01_GitHistoryAndSecretGuard {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * git rebase main tao lai toan bo 2 commit tren nen commit moi cua main nen ca 2 commit deu doi SHA.
- * Khong bao gio rebase nhanh cong khai (nhu main hoac release) vi lich su bi viet lai khien
- * dong doi da pull truoc do bi lech cay commit va phai force-push nguy hiem.
+ * git rebase main tạo lại toàn bộ 2 commit trên nền commit mới của main nên cả 2 commit đều đổi SHA.
+ * Không bao giờ rebase nhánh công khai (như main hoặc release) vì lịch sử bị viết lại khiến
+ * đồng đội đã pull trước đó bị lệch cây commit và phải force-push nguy hiểm.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Them truong JSON tuy chon hoac API moi tuong thich nguoc la MINOR (0 -> 1 o vi tri thu hai).
- * MAJOR chi tang khi co breaking change; PATCH chi tang khi sua loi tuong thich nguoc.
+ * Thêm trường JSON tùy chọn hoặc API mới tương thích ngược là MINOR (0 -> 1 ở vị trí thứ hai).
+ * MAJOR chỉ tăng khi có breaking change; PATCH chỉ tăng khi sửa lỗi tương thích ngược.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Fast-forward (--ff-only) giu lich su tuyen tinh nhung yeu cau nhanh da rebase len dau main.
- * Merge commit (--no-ff) giu nguyen ranh gioi nhom commit cua mot feature nhung lich su re nhanh.
- * Squash merge gom toan bo commit trung gian cua PR thanh mot commit sach tren main.
+ * Fast-forward (--ff-only) giữ lịch sử tuyến tính nhưng yêu cầu nhánh đã rebase lên đầu main.
+ * Merge commit (--no-ff) giữ nguyên ranh giới nhóm commit của một feature nhưng lịch sử rẽ nhánh.
+ * Squash merge gom toàn bộ commit trung gian của PR thành một commit sạch trên main.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Chi tao commit moi xoa secret la KHONG du an toan vi blob cu van ton tai vinh vien trong lich su Git
- * va cac ban clone/CI cache. Phai revoke/rotate secret ngay lap tuc tren he thong dich truoc,
- * sau do moi xoa lich su bang git filter-repo va force-push co kiem soat.
+ * Chỉ tạo commit mới xóa secret là KHÔNG đủ an toàn vì blob cũ vẫn tồn tại vĩnh viễn trong lịch sử Git
+ * và các bản clone/CI cache. Phải revoke/rotate secret ngay lập tức trên hệ thống đích trước,
+ * sau đó mới xóa lịch sử bằng git filter-repo và force-push có kiểm soát.
  * SOLUTION-END
  */

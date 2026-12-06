@@ -161,32 +161,32 @@ public final class Ex01_MicrometerInstrumentationLab {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Co. Moi gia tri uri khac nhau (/api/orders/1, /api/orders/2, ...) tao mot TimeSeries rieng
- * trong bo nho MeterRegistry va he thong Prometheus, dan den bung no cardinality (series explosion),
- * tang RAM nhanh chong va lam cham truy van. Phai dung route template /api/orders/{id}.
+ * Có. Mỗi giá trị uri khác nhau (/api/orders/1, /api/orders/2, ...) tạo một TimeSeries riêng
+ * trong bộ nhớ MeterRegistry và hệ thống Prometheus, dẫn đến bùng nổ cardinality (series explosion),
+ * tăng RAM nhanh chóng và làm chậm truy vấn. Phải dùng route template /api/orders/{id}.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Micrometer Gauge giu WeakReference toi doi tuong duoc do de tranh memory leak. Neu doi tuong
- * khong duoc giu strong reference (nhu bien cuc bo het scope) va bi GC thu hoi, gauge.value()
- * se tra ve Double.NaN. Vi vay can gan Gauge vao field AtomicInteger hoac doi tuong song lau.
+ * Micrometer Gauge giữ WeakReference tới đối tượng được đo để tránh memory leak. Nếu đối tượng
+ * không được giữ strong reference (như biến cục bộ hết scope) và bị GC thu hồi, gauge.value()
+ * sẽ trả về Double.NaN. Vì vậy cần gắn Gauge vào field AtomicInteger hoặc đối tượng sống lâu.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Counter chi tang don dieu (dem request/loi); Gauge do gia tri tuc thoi tang/giam (active requests);
- * Timer do so lan, tong thoi gian va histogram phan phoi do tre. Tinh rate() tu Counter cong don
- * chinh xac hon gui gauge rate vi khong bo sot cac dinh nhon giua hai lan scrape cua Prometheus.
+ * Counter chỉ tăng đơn điệu (đếm request/lỗi); Gauge đo giá trị tức thời tăng/giảm (active requests);
+ * Timer đo số lần, tổng thời gian và histogram phân phối độ trễ. Tính rate() từ Counter cộng dồn
+ * chính xác hơn gửi gauge rate vì không bỏ sót các đỉnh nhọn giữa hai lần scrape của Prometheus.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Mean latency de bi lam mo boi 95% request nhanh, che giau 1-5% request cuc cham o tail (p95/p99).
- * Khong duoc lay trung binh cong p99 cua nhieu pod vi moi pod co luu luong va phan phoi khac nhau;
- * phai cong cac histogram buckets giua cac pod roi moi tinh p99 chung (histogram_quantile).
+ * Mean latency dễ bị làm mờ bởi 95% request nhanh, che giấu 1-5% request cực chậm ở tail (p95/p99).
+ * Không được lấy trung bình cộng p99 của nhiều pod vì mỗi pod có lưu lượng và phân phối khác nhau;
+ * phải cộng các histogram buckets giữa các pod rồi mới tính p99 chung (histogram_quantile).
  * SOLUTION-END
  */
