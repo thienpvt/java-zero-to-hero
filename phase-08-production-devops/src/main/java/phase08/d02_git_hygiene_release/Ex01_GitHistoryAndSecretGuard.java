@@ -1,0 +1,134 @@
+package phase08.d02_git_hygiene_release;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Git hygiene, chiến lược nhánh và bảo vệ secret trước khi commit.
+ * <p>
+ * Nguồn: 08-production-devops.md, mục 2 (câu 1–5).
+ * Cách làm: điền {@code Q1_*}, {@code Q2_*}, cài đặt {@code StagedDiffSecretScanner.scanUnifiedDiff(String)}
+ * và viết giải thích vào các khối {@code ANSWER Q1..Q5}.
+ *
+ * <p>
+ * Q1 [DỰ ĐOÁN] Khi chạy {@code git rebase main} trên nhánh feature có 2 commit, có bao nhiêu commit SHA mới được tạo lại?
+ *   Bắt đầu   : điền {@code Q1_REBASED_COMMIT_COUNT_CHANGED} (số nguyên {@code Integer}) và giải thích
+ *               tại sao KHÔNG được rebase nhánh công khai đang có người khác cùng pull trong {@code ANSWER Q1}.
+ *   Kiểm chứng: chạy {@code q01_rebaseShaPrediction}.
+ * <p>
+ * Q2 [DỰ ĐOÁN] Theo Semantic Versioning ({@code MAJOR.MINOR.PATCH}), thêm một trường JSON tùy chọn mới vào response API thuộc loại tăng version nào?
+ *   Bắt đầu   : điền {@code Q2_BACKWARD_COMPATIBLE_BUMP} ({@code "MAJOR"}, {@code "MINOR"} hoặc {@code "PATCH"}).
+ *   Kiểm chứng: chạy {@code q02_semverBumpPrediction}.
+ * <p>
+ * Q3 [TỰ TRẢ LỜI] So sánh fast-forward merge, merge commit ({@code --no-ff}) và squash merge khi tích hợp PR vào {@code main}.
+ *   Kiểm chứng: chạy {@code q03_mergeStrategyCheck} và hoàn thiện {@code ANSWER Q3}.
+ * <p>
+ * Q4 [CODE] Pre-commit scanner cần bắt những dấu hiệu nào trong staged git diff để ngăn rò rỉ thông tin nhạy cảm?
+ *   Bắt đầu   : cài đặt {@code StagedDiffSecretScanner.scanUnifiedDiff(String unifiedDiff)}.
+ *   Hợp đồng API:
+ *   <ul>
+ *     <li>Ném {@link IllegalArgumentException} nếu {@code unifiedDiff == null}.</li>
+ *     <li>Chuỗi rỗng trả về {@code List.of()}.</li>
+ *     <li>Theo dõi đường dẫn file hiện tại từ dòng {@code +++ b/<path>} (bỏ qua {@code +++ /dev/null}).
+ *         Nếu file là {@code .env} hoặc {@code .env.<suffix>} (nhưng CHO PHÉP {@code .env.example},
+ *         {@code .env.sample}, {@code .env.template}), ghi nhận một lần cho file đó
+ *         {@code new SecretFinding(Rule.ENV_FILE_COMMITTED, currentFile)}.</li>
+ *     <li>Với mỗi dòng thêm mới bắt đầu bằng {@code +} (và KHÔNG bắt đầu bằng {@code +++ }):
+ *       <ul>
+ *         <li>Chứa {@code -----BEGIN } và {@code PRIVATE KEY-----} -> {@code Rule.PRIVATE_KEY_HEADER}.</li>
+ *         <li>Khớp pattern AWS Access Key {@code AKIA[0-9A-Z]{16}} -> {@code Rule.AWS_ACCESS_KEY}.</li>
+ *         <li>Chứa {@code jdbc:} và ({@code password=} hoặc {@code pwd=}, không phân biệt hoa thường) với giá trị
+ *             sau dấu {@code =} (cắt ở {@code &}, {@code ;}, khoảng trắng, nháy) khác rỗng và KHÔNG bắt đầu bằng
+ *             {@code ${} hay {@code <} -> {@code Rule.HARDCODED_JDBC_CREDENTIAL}.</li>
+ *       </ul>
+ *     </li>
+ *   </ul>
+ *   Kiểm chứng: chạy các test {@code q04_*}.
+ * <p>
+ * Q5 [TỰ TRẢ LỜI] Nếu một API key đã lỡ commit và push lên repository dùng chung, chỉ tạo commit mới xóa nó có đủ an toàn không?
+ *   Kiểm chứng: chạy {@code q05_leakedSecretResponseCheck} và giải thích thứ tự xử lý (revoke trước, rewrite history sau) trong {@code ANSWER Q5}.
+ */
+public final class Ex01_GitHistoryAndSecretGuard {
+
+    private Ex01_GitHistoryAndSecretGuard() {
+    }
+
+    // Q1 — Feature branch có 2 commit, chạy `git rebase main` sẽ viết lại bao nhiêu commit SHA?
+    static final Integer Q1_REBASED_COMMIT_COUNT_CHANGED = null;
+
+    // Q2 — Thêm trường JSON tùy chọn tương thích ngược trong SemVer là "MAJOR", "MINOR" hay "PATCH"?
+    static final String Q2_BACKWARD_COMPATIBLE_BUMP = null;
+
+    /** Các loại phát hiện secret trong staged unified diff. */
+    public enum Rule {
+        ENV_FILE_COMMITTED,
+        PRIVATE_KEY_HEADER,
+        AWS_ACCESS_KEY,
+        HARDCODED_JDBC_CREDENTIAL
+    }
+
+    /** Kết quả quét secret gắn với đường dẫn file trong diff. */
+    public record SecretFinding(Rule rule, String filePath) {
+    }
+
+    /** Scanner kiểm tra staged diff trước khi commit. */
+    public static final class StagedDiffSecretScanner {
+
+        private static final Pattern AWS_KEY_PATTERN = Pattern.compile("\\bAKIA[0-9A-Z]{16}\\b");
+        private static final Pattern JDBC_PASSWORD_PATTERN =
+                Pattern.compile("(?i)jdbc:[^\\s\"']*?(?:password|pwd)=([^\\s&;\"']+)");
+
+        private StagedDiffSecretScanner() {
+        }
+
+        /**
+         * Quét unified diff từ {@code git diff --cached} và trả về danh sách bất biến các {@link SecretFinding}.
+         *
+         * @throws IllegalArgumentException nếu {@code unifiedDiff == null}
+         */
+        public static List<SecretFinding> scanUnifiedDiff(String unifiedDiff) {
+            throw new UnsupportedOperationException("TODO Q4");
+        }
+
+        private static boolean isDisallowedEnvFile(String path) {
+            int slash = path.lastIndexOf('/');
+            String name = slash >= 0 ? path.substring(slash + 1) : path;
+            if (".env".equals(name)) {
+                return true;
+            }
+            if (!name.startsWith(".env.")) {
+                return false;
+            }
+            return !".env.example".equals(name)
+                    && !".env.sample".equals(name)
+                    && !".env.template".equals(name);
+        }
+    }
+
+    /** Kiểm tra chiến lược tích hợp hợp lệ cho nhánh chia sẻ. */
+    static boolean isLinearHistoryWithoutForcePushOnMain(String strategy) {
+        throw new UnsupportedOperationException("TODO Q3");
+    }
+
+    /** Kiểm tra thứ tự xử lý khi secret đã bị push lên remote. */
+    static boolean isSafeLeakedSecretResponse(boolean revokedSecretFirst, boolean deletedOnlyInNewCommit) {
+        throw new UnsupportedOperationException("TODO Q5");
+    }
+}
+
+/* ANSWER Q1:
+ *
+ */
+
+/* ANSWER Q2:
+ *
+ */
+
+/* ANSWER Q3:
+ *
+ */
+
+/* ANSWER Q5:
+ *
+ */
