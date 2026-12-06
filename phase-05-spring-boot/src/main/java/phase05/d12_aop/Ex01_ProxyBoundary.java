@@ -10,11 +10,26 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /**
  * <h2>Chủ đề 12 — AOP và cross-cutting concern</h2>
  * <p>Nguồn: {@code 05-spring-boot.md}, §12, Q1–Q5, B12. Tiên quyết: Spring bean, proxy, transaction.</p>
- * <p>B12: mở {@code Worker} trong IntelliJ, hoàn thiện B12; chạy {@code Ex01_ProxyBoundaryTest}.
- * Debugger xem AopUtils và transactionActive. Caller là bean khác, không có aspect mới hoặc scan rộng.</p>
+ * <p>B12: mở {@code Worker} trong IntelliJ, hoàn thiện B12; điền hai hằng số dự đoán
+ * {@code SELF_HAS_TRANSACTION} và {@code Q4_SAFE_LOG_CONTAINS_BEARER_TOKEN}; chạy {@code Ex01_ProxyBoundaryTest}.
+ * Debugger xem {@code AopUtils} và {@code transactionActive}. {@code Caller} là bean khác, không có aspect mới hoặc scan rộng.</p>
+ * <p>Contract cần đạt cho B12:</p>
+ * <ul>
+ *   <li>{@code context(DataSource)}: đăng ký {@code Transactions.class}, {@code DataSourceTransactionManager},
+ *   {@code Worker}, {@code Caller} rồi {@code refresh()}.</li>
+ *   <li>{@code Worker}: {@code transactionActive()} ({@code @Transactional}) trả {@code TransactionSynchronizationManager.isActualTransactionActive()};
+ *   {@code selfActive()} gọi {@code transactionActive()} trực tiếp (self-invocation);
+ *   {@code success()} ({@code @Transactional}) chèn {@code 'success'} vào {@code audit_events};
+ *   {@code failure()} ({@code @Transactional}) chèn {@code 'before-failure'} vào {@code audit_events} rồi ném {@code IllegalStateException};
+ *   {@code selfFailure()} gọi {@code failure()} trực tiếp qua {@code this} (bỏ qua proxy nên autocommit giữ lại row).</li>
+ *   <li>{@code Caller}: gọi {@code worker.transactionActive()}, {@code worker.success()}, {@code worker.failure()} qua proxy bean.</li>
+ *   <li>{@code safeLog(RequestBody)}: chỉ xuất {@code "operation=" + op} cho allowlist {@code {"login", "place-order"}},
+ *   mọi giá trị khác hoặc {@code request == null} xuất {@code "operation=unknown"}; KHÔNG bao giờ ghi raw headers,
+ *   Bearer token, password, email hay body.</li>
+ * </ul>
  * <p>
  * Q1 [DỰ ĐOÁN] Vì sao proxy không tự intercept lời gọi nội bộ cùng object?
- * <p>Dự đoán SELF_HAS_TRANSACTION; đọc Spring AOP proxying, breakpoint this-call.
+ * <p>Điền {@code SELF_HAS_TRANSACTION}; đọc Spring AOP proxying, breakpoint this-call.
  * Hoàn thành: externalActive true còn selfActive false qua proxy thật.</p>
  * <p>
  * Q2 [CODE] Khi nào AOP phù hợp hơn lời gọi method tường minh?
@@ -26,8 +41,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * Hoàn thành: nêu dấu hiệu side effect/order khó tìm, không dùng test no-op để chấm lý thuyết.</p>
  * <p>
  * Q4 [THÍ NGHIỆM] Vì sao log toàn bộ request body nguy hiểm?
- * <p>Chạy smoke Q4 với sentinel, xem output; đọc logging data minimization.
- * Hoàn thành: ghi quan sát vào ANSWER Q4; không log body rồi redact bằng regex tổng quát.</p>
+ * <p>Điền {@code Q4_SAFE_LOG_CONTAINS_BEARER_TOKEN}, chạy smoke Q4 và test với Bearer token/password sentinel, xem output;
+ * đọc logging data minimization. Hoàn thành: ghi quan sát vào ANSWER Q4; không log body rồi redact bằng regex tổng quát.</p>
  * <p>
  * Q5 [CODE] Nên kiểm chứng transaction/security aspect ở test nào?
  * <p>Mở test Q5/B12; kiểm tra bean từ context và dữ liệu commit qua connection khác.
@@ -36,6 +51,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public final class Ex01_ProxyBoundary {
     private Ex01_ProxyBoundary() {}
     public static final Boolean SELF_HAS_TRANSACTION = false; // SOLUTION-VALUE
+    public static final Boolean Q4_SAFE_LOG_CONTAINS_BEARER_TOKEN = false; // SOLUTION-VALUE
     public record RequestBody(String operation, String password, String token, String email) {}
     @Configuration(proxyBeanMethods = false) @EnableTransactionManagement
     public static class Transactions {}

@@ -1,11 +1,14 @@
 package phase05.d08_jpa_queries;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase05.support.Predictions.assertPrediction;
 
 import java.util.ArrayList;
 import java.util.List;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -13,13 +16,19 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import phase05.support.PostgresFixture;
 
+@Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_QueryBehaviorTest {
+    private static final String HINT_Q1 =
+            "persist/flush gửi INSERT sang session hiện tại nhưng chưa commit; connection độc lập ở READ COMMITTED chỉ thấy row sau khi commit.";
+    private static final String HINT_Q3 =
+            "JOIN trên collection làm nhân số row parent; đặt LIMIT ở SQL sẽ cắt thiếu item hoặc buộc Hibernate phân trang trong memory.";
+
     static PostgresFixture db;
     final List<String> sql = new ArrayList<>();
     final StatementInspector inspector = statement -> { sql.add(statement); return statement; };
 
-    @BeforeAll static void start() { db = PostgresFixture.start(); }
-    @AfterAll static void stop() { if (db != null) db.close(); }
+    @BeforeAll static void start() { db = PostgresFixture.shared(); }
     @AfterEach void clearPrincipal() { SecurityContextHolder.clearContext(); }
     @BeforeEach void reset() throws Exception {
         db.reset("""
@@ -42,16 +51,16 @@ class Ex01_QueryBehaviorTest {
     }
 
     @Test void q01_saveIsNotCommit() {
-        assertNotNull(Ex01_QueryBehavior.VISIBLE_BEFORE_COMMIT, "thay null: dự đoán Q1");
         try (var sessions = sessions();
              var session = sessions.openSession()) {
             var tx = session.beginTransaction();
             session.persist(new Ex01_QueryBehavior.OrderEntity(90, 1));
             session.flush();
             var jdbc = new org.springframework.jdbc.core.JdbcTemplate(db.dataSource());
-            assertEquals(Ex01_QueryBehavior.VISIBLE_BEFORE_COMMIT.intValue(),
-                    jdbc.queryForObject("select count(*) from orders where id=90", Integer.class));
-            assertEquals(0, jdbc.queryForObject("select count(*) from orders where id=90", Integer.class));
+            int visibleBeforeCommit = jdbc.queryForObject("select count(*) from orders where id=90", Integer.class);
+            assertPrediction("VISIBLE_BEFORE_COMMIT",
+                    visibleBeforeCommit, Ex01_QueryBehavior.VISIBLE_BEFORE_COMMIT, HINT_Q1);
+            assertEquals(0, visibleBeforeCommit);
             tx.commit();
             assertEquals(1, jdbc.queryForObject("select count(*) from orders where id=90", Integer.class));
         }
@@ -68,6 +77,11 @@ class Ex01_QueryBehaviorTest {
             assertEquals(3, selects());
             assertEquals(4, naive);
         }
+    }
+
+    @Test void q03_collectionFetchJoinPaginationPrediction() {
+        assertPrediction("Q3_COLLECTION_FETCH_JOIN_SAFE_FOR_SQL_LIMIT",
+                false, Ex01_QueryBehavior.Q3_COLLECTION_FETCH_JOIN_SAFE_FOR_SQL_LIMIT, HINT_Q3);
     }
 
     @Test void b08_ownerPredicatePagingTiesAndScopeAtHttpBoundary() throws Exception {

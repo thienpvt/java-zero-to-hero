@@ -13,24 +13,39 @@ import org.springframework.web.bind.annotation.*;
 /**
  * <h2>Chủ đề 8 — Spring Data JPA và hành vi query</h2>
  * <p>Nguồn: {@code 05-spring-boot.md}, §8, Q1–Q5, B08. Tiên quyết: JPA, SQL, PostgreSQL.</p>
- * <p>B08: mở {@code OrderQueries}, hoàn thiện vùng B08; chạy {@code Ex01_QueryBehaviorTest}.
+ * <p>B08: mở {@code OrderQueries} và {@code OrderController}, hoàn thiện vùng B08; điền hai hằng số dự đoán
+ * {@code VISIBLE_BEFORE_COMMIT} và {@code Q3_COLLECTION_FETCH_JOIN_SAFE_FOR_SQL_LIMIT}; chạy {@code Ex01_QueryBehaviorTest}.
  * Fixture/mapping có sẵn, không có OSIV; từng lần đọc đóng session trước khi trả DTO.
- * Debugger xem SQL trong StatementInspector, không đếm repository call.</p>
+ * Debugger xem SQL trong {@code StatementInspector}, không đếm repository call.</p>
+ * <p>Contract cần đạt cho B08:</p>
+ * <ul>
+ *   <li>{@code naiveOrderPage(subject)}: minh họa lỗi {@code 1 + N} ({@code 4} lệnh {@code SELECT} trên fixture 3 đơn hàng):
+ *   1 query lấy {@code orders} join {@code customers} theo {@code c.subject = :subject} sắp theo {@code o.created_at, o.id},
+ *   rồi truy cập lazy {@code o.items} cho từng đơn trước khi đóng session.</li>
+ *   <li>{@code orderPage(subject, page, size)}: kiểm tra {@code subject} không null/blank, {@code page >= 0},
+ *   {@code size} trong {@code 1..100} (vi phạm ném {@code IllegalArgumentException}); dùng offset chống tràn {@code (long) page * size};
+ *   thực thi tối đa {@code 3} lệnh {@code SELECT} (1 query trang {@code orders} với {@code LIMIT/OFFSET} sắp theo {@code o.created_at, o.id},
+ *   1 query {@code count(*)} theo owner, và 1 query {@code order_items WHERE order_id IN (:ids) ORDER BY order_id, id} khi trang không rỗng);
+ *   tính {@code totalPages = (int) ((total + size - 1) / size)} và đóng {@code Session} trước khi trả {@code PageResponse<OrderResponse>}.</li>
+ *   <li>{@code OrderController.page(page, size)} ({@code GET /api/orders}): kiểm tra {@code SecurityContextHolder.getContext().getAuthentication()}
+ *   đã xác thực và có authority {@code "SCOPE_orders.read"} (thiếu thì ném {@code AccessDeniedException}),
+ *   rồi gọi {@code queries.orderPage(authentication.getName(), page, size)}.</li>
+ * </ul>
  * <p>
  * Q1 [DỰ ĐOÁN] {@code save} khác commit như thế nào?
- * <p>Mở test Q1 trong IntelliJ, dự đoán số row connection khác thấy sau persist/flush;
- * đọc EntityManager.flush Javadoc. Hoàn thành: dự đoán và bằng chứng trước/sau commit khớp.</p>
+ * <p>Điền {@code VISIBLE_BEFORE_COMMIT}, mở test Q1 trong IntelliJ, dự đoán số row connection khác thấy sau persist/flush;
+ * đọc {@code EntityManager.flush} Javadoc. Hoàn thành: dự đoán và bằng chứng trước/sau commit khớp.</p>
  * <p>
  * Q2 [CODE] Vì sao test chỉ đếm repository call chưa đủ để phát hiện N+1?
  * <p>Mở {@code naiveOrderPage}, đọc Hibernate fetching guide; breakpoint khi truy cập items.
- * Hoàn thành: inspector đo N+1 thật, còn projection B08 có số SELECT hữu hạn.</p>
+ * Hoàn thành: inspector đo N+1 thật, còn projection B08 có tối đa 3 SELECT hữu hạn.</p>
  * <p>
  * Q3 [TỰ TRẢ LỜI] Collection fetch join ảnh hưởng pagination ra sao?
- * <p>Mở ANSWER Q3, đọc Hibernate pagination/fetch join warning; xem LIMIT tại DB.
- * Hoàn thành: giải thích row nhân lên và paging trong memory, không viết test từ khóa.</p>
+ * <p>Điền {@code Q3_COLLECTION_FETCH_JOIN_SAFE_FOR_SQL_LIMIT}, mở ANSWER Q3, đọc Hibernate pagination/fetch join warning; xem LIMIT tại DB.
+ * Hoàn thành: giải thích row nhân lên và paging trong memory, phân biệt với B08 tách query parent/items.</p>
  * <p>
  * Q4 [THÍ NGHIỆM] Vì sao map entity sang DTO sau khi persistence context đóng cần query/fetch plan rõ?
- * <p>Chạy smoke Q4, debugger duyệt DTO sau session.close; đọc LazyInitializationException.
+ * <p>Chạy smoke Q4, debugger duyệt DTO sau {@code session.close}; đọc {@code LazyInitializationException}.
  * Hoàn thành: ghi quan sát vào ANSWER Q4; không dùng thời gian làm assertion.</p>
  * <p>
  * Q5 [CODE] Khi nào projection hiệu quả hơn load entity graph đầy đủ?
@@ -40,6 +55,7 @@ import org.springframework.web.bind.annotation.*;
 public final class Ex01_QueryBehavior {
     private Ex01_QueryBehavior() {}
     public static final Integer VISIBLE_BEFORE_COMMIT = 0; // SOLUTION-VALUE
+    public static final Boolean Q3_COLLECTION_FETCH_JOIN_SAFE_FOR_SQL_LIMIT = false; // SOLUTION-VALUE
 
     // Provided topic-local mapping and DTO shape; no entity/component scans across sibling labs.
     @Entity(name = "QueryOrder") @Table(name = "orders")

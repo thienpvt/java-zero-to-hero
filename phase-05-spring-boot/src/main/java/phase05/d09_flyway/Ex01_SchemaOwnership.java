@@ -11,16 +11,27 @@ import org.flywaydb.core.api.migration.Context;
 /**
  * <h2>Chủ đề 9 — Flyway và quyền sở hữu schema</h2>
  * <p>Nguồn: {@code 05-spring-boot.md}, §9, Q1–Q5, B09. Tiên quyết: DDL, JPA, PostgreSQL.</p>
- * <p>B09: mở {@code migrationSql} trong IntelliJ; viết migration Java-owned, chạy
+ * <p>B09: mở {@code migrationSql} và {@code flyway} trong IntelliJ; điền hai hằng số dự đoán
+ * {@code HISTORY_AFTER_RERUN} và {@code Q2_DDL_AUTO_VALIDATE_CREATES_MISSING_TABLES}; chạy
  * {@code Ex01_SchemaOwnershipTest} từ DB rỗng. Debugger xem Flyway info và Hibernate validate.
  * Không đặt SQL vào resources; configuration chỉ đăng ký migration của chủ đề này.</p>
+ * <p>Contract cần đạt cho B09:</p>
+ * <ul>
+ *   <li>{@code flyway(DataSource)}: cấu hình {@code Flyway.configure().dataSource(dataSource).locations("classpath:phase05/d09_flyway").javaMigrations(new TopicMigration()).load()}.</li>
+ *   <li>{@code migrationSql()}: tạo đúng 4 bảng sau (KHÔNG tạo bảng {@code inventory} riêng; tồn kho lưu ở {@code products.stock}):
+ *   {@code customers(id bigint primary key, subject varchar(100) not null unique)},
+ *   {@code products(id bigint primary key, name varchar(200) not null, price numeric(19,2) not null check(price>0), stock integer not null check(stock>=0))},
+ *   {@code orders(id bigint primary key, customer_id bigint not null references customers(id), status varchar(20) not null check(status in ('NEW','CANCELLED')), currency varchar(3) not null check(currency='USD'), total numeric(19,2) not null check(total>=0), created_at timestamp with time zone not null)},
+ *   {@code order_items(order_id bigint not null references orders(id), product_id bigint not null references products(id), quantity integer not null check(quantity between 1 and 1000), unit_price numeric(19,2) not null check(unit_price>0), primary key(order_id,product_id))}.</li>
+ *   <li>Index bắt buộc: {@code create index orders_owner_page on orders(customer_id,created_at,id)}.</li>
+ * </ul>
  * <p>
  * Q1 [DỰ ĐOÁN] Vì sao migration đã chạy không nên sửa trực tiếp?
- * <p>Dự đoán history sau lần migrate thứ hai; đọc Flyway migration/checksum docs.
+ * <p>Điền {@code HISTORY_AFTER_RERUN}, dự đoán history sau lần migrate thứ hai; đọc Flyway migration/checksum docs.
  * Hoàn thành: history vẫn một version; giải thích thêm version mới trong ANSWER Q1.</p>
  * <p>
  * Q2 [CODE] {@code ddl-auto=validate} kiểm tra gì và không làm gì?
- * <p>Viết DDL đúng mapping Product; đọc Hibernate schema validation. Breakpoint sau migrate.
+ * <p>Điền {@code Q2_DDL_AUTO_VALIDATE_CREATES_MISSING_TABLES}, viết DDL đúng mapping Product; đọc Hibernate schema validation. Breakpoint sau migrate.
  * Hoàn thành: mapping validate thành công; bỏ stock gây lỗi mà Hibernate không sửa schema.</p>
  * <p>
  * Q3 [TỰ TRẢ LỜI] Tại sao migration là owner của schema khi đã chọn Flyway?
@@ -38,6 +49,7 @@ import org.flywaydb.core.api.migration.Context;
 public final class Ex01_SchemaOwnership {
     private Ex01_SchemaOwnership() {}
     public static final Integer HISTORY_AFTER_RERUN = 1; // SOLUTION-VALUE
+    public static final Boolean Q2_DDL_AUTO_VALIDATE_CREATES_MISSING_TABLES = false; // SOLUTION-VALUE
 
     @Entity(name = "MigrationProduct") @Table(name = "products")
     public static class Product {

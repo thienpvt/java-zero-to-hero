@@ -28,7 +28,7 @@ Chạy gate skeleton đầy đủ bằng `./tools/verify-skeleton.ps1 -Module ph
 - 16 chủ đề `d01_di` … `d16_actuator` (tương ứng §1–§16 của `05-spring-boot.md`), mỗi chủ đề một `Ex01_*.java` kèm `Ex01_*Test.java` trong cùng package `phase05.dNN_*`; mỗi chủ đề giữ nguyên câu hỏi Q1–Q5 gốc (80 câu, mỗi câu đúng một lần) và một lab B01–B16.
 - Bảng `docs/superpowers/specs/2026-10-04-phase05-exercises-design.md` ghi category chuẩn mỗi chủ đề: Q1 `[DỰ ĐOÁN]`, Q2 `[CODE]`, Q3 `[TỰ TRẢ LỜI]`, Q4 `[THÍ NGHIỆM]`, Q5 `[CODE]`; câu hỏi `TỰ TRẢ LỜI` không được chấm tự động.
 - Capstone `d17_capstone` là ứng dụng REST hoàn chỉnh (`phase05.d17_capstone.OrderApiApplication`); công việc mã nguồn ghi qua marker B1–B7 trong code, còn B8 chính là README/lệnh chạy lại và bằng chứng kiểm chứng này.
-- Audit chính xác nhất thời điểm hiện tại: 80/80 câu hỏi có model `ANSWER/OBSERVATION` trong khối `SOLUTION-BEGIN/END`, 155 khối solution trên 16 file chủ đề; capstone không chứa prompt Q, không có câu hỏi Q thứ 81.
+- Toàn bộ 16 chủ đề `d01`–`d16` đều có hằng dự đoán `[DỰ ĐOÁN]` kiểm chứng qua `phase05.support.Predictions`, bài thực hành `[CODE]` kèm đặc tả hợp đồng đầy đủ trong Javadoc, và khối `ANSWER/OBSERVATION` cho đủ 80/80 câu hỏi `Q1`–`Q5`; các bài DB dùng chung container ấm qua `PostgresFixture.shared()`; capstone `d17_capstone` giữ riêng marker `B1`–`B7`, không chứa nhãn `Q`.
 
 ## Yêu cầu môi trường
 

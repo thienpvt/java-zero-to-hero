@@ -11,7 +11,30 @@ import phase05.d17_capstone.CapstoneFailures.InvalidOrder;
 import phase05.d17_capstone.CapstoneFailures.InvalidPage;
 import phase05.d17_capstone.CapstoneFailures.NotFound;
 
-/** B6: capstone MVC errors, fixed public details only. Filter 401/403 handlers remain Task7-owned. */
+/**
+ * <h2>B6 — Error contract RFC 9457 ({@code ProblemDetail}) ở MVC boundary</h2>
+ * <p>Mọi lỗi nghiệp vụ/MVC do {@code @RestControllerAdvice} xử lý đều trả {@code application/problem+json}
+ * với {@code type = urn:phase05:capstone:<status>} và thông điệp cố định, tuyệt đối không rò rỉ
+ * SQL, stack trace, tên bảng hay secret. Lỗi 401/403 ở Security filter chain do
+ * {@link CapstoneSecurity} xử lý riêng.</p>
+ *
+ * <h3>Bảng ánh xạ lỗi</h3>
+ * <ul>
+ *   <li>{@code handleExceptionInternal} (JSON sai cú pháp 400, 415 Unsupported Media Type,
+ *       type mismatch, lỗi constructor DTO): giữ nguyên HTTP status, gắn {@code ProblemDetail}
+ *       với {@code detail = "Request is invalid."} (4xx) hoặc {@code "Request could not be completed."} (5xx).</li>
+ *   <li>{@code InvalidOrder}, {@code InvalidPage} -&gt; {@code 400 Bad Request}
+ *       ({@code urn:phase05:capstone:400}, {@code "Request is invalid."}).</li>
+ *   <li>{@code NotFound} -&gt; {@code 404 Not Found}
+ *       ({@code urn:phase05:capstone:404}, {@code "Resource not found."}).</li>
+ *   <li>{@code Conflict} -&gt; {@code 409 Conflict}
+ *       ({@code urn:phase05:capstone:409}, {@code "Resource state conflicts with this request."}).</li>
+ *   <li>{@code DataAccessException} -&gt; {@code 500 Internal Server Error}
+ *       ({@code urn:phase05:capstone:500}, {@code "Request could not be completed."}).</li>
+ *   <li>Các {@code RuntimeException} JDK không liên quan (ví dụ {@code IllegalStateException},
+ *       {@code IllegalArgumentException}) không bị bắt tại đây để tránh biến lỗi server thành 400/409.</li>
+ * </ul>
+ */
 @RestControllerAdvice
 public class CapstoneErrors extends ResponseEntityExceptionHandler {
     /** Standard MVC failures (malformed JSON, 415, type mismatch, record ctor) keep status, drop internal detail. */

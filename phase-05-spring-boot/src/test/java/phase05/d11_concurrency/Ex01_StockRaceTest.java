@@ -1,6 +1,7 @@
 package phase05.d11_concurrency;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase05.support.Predictions.assertPrediction;
 
 import jakarta.persistence.OptimisticLockException;
 import java.util.ArrayList;
@@ -8,14 +9,22 @@ import java.util.List;
 import java.util.concurrent.*;
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import phase05.support.PostgresFixture;
 
+@Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_StockRaceTest {
+    private static final String HINT_Q1 =
+            "Hai transaction ở READ COMMITTED cùng đọc stock=1 trước barrier rồi cùng ghi đè stock=0 và chèn order, tạo 2 đơn cho 1 sản phẩm.";
+    private static final String HINT_Q3 =
+            "UPDATE products SET stock = stock - ? WHERE id = 1 AND stock >= ? chỉ cập nhật khi đủ tồn kho; khi stock=0 số row bị ảnh hưởng là 0.";
+
     static PostgresFixture db;
     JdbcTemplate jdbc;
-    @BeforeAll static void start() { db = PostgresFixture.start(); }
-    @AfterAll static void stop() { if (db != null) db.close(); }
+    @BeforeAll static void start() { db = PostgresFixture.shared(); }
     @BeforeEach void reset() throws Exception {
         db.reset("""
                 create table products(id bigint primary key, stock integer not null check(stock>=0), version bigint not null);
@@ -25,7 +34,6 @@ class Ex01_StockRaceTest {
     }
 
     @Test void q01_checkThenUpdateLosesOneDecrement() throws Exception {
-        assertNotNull(Ex01_StockRace.NAIVE_SUCCESSFUL_ORDERS, "thay null: dự đoán Q1");
         var gate = new Gate();
         var results = compete(() -> {
             try (var connection = db.dataSource().getConnection()) {
@@ -38,8 +46,10 @@ class Ex01_StockRaceTest {
             }
         });
         assertEquals(2, results.stream().filter(Boolean.TRUE::equals).count());
-        assertEquals(Ex01_StockRace.NAIVE_SUCCESSFUL_ORDERS.intValue(), orders());
-        assertEquals(2, orders());
+        int actualOrders = orders();
+        assertPrediction("NAIVE_SUCCESSFUL_ORDERS",
+                actualOrders, Ex01_StockRace.NAIVE_SUCCESSFUL_ORDERS, HINT_Q1);
+        assertEquals(2, actualOrders);
         assertEquals(0, stock()); // two sales for one available unit, despite nonnegative stock
     }
 
@@ -101,6 +111,17 @@ class Ex01_StockRaceTest {
             assertEquals(1, results.stream().filter(Boolean.TRUE::equals).count());
             assertConserved();
         }
+    }
+
+    @Test void q03_conditionalUpdateWhenEmptyReturnsZeroRows() {
+        try (var context = Ex01_StockRace.context(db.dataSource(), () -> {})) {
+            var service = context.getBean(Ex01_StockRace.PurchaseService.class);
+            assertTrue(service.buy(1));
+            assertFalse(service.buy(1));
+        }
+        int affected = jdbc.update("update products set stock=stock-? where id=1 and stock>=?", 1, 1);
+        assertPrediction("Q3_CONDITIONAL_UPDATE_AFFECTED_ROWS_WHEN_EMPTY",
+                affected, Ex01_StockRace.Q3_CONDITIONAL_UPDATE_AFFECTED_ROWS_WHEN_EMPTY, HINT_Q3);
     }
 
     @Test void q05_invalidQuantityCannotIncreaseStockAndConflictIs409() {
