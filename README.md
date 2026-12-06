@@ -14,7 +14,7 @@ Bản docs-only này đưa vào commit **cục bộ** các guide/spec đã duy�
 | [`phase01-exercises`](https://github.com/thienpvt/java-zero-to-hero/tree/phase01-exercises) | Khung bài Java Core nâng cao (`phase-01-core-advanced`). | Sau khi đã vững kiến thức cơ bản; luyện Generics, Collections internals, Streams, Reflection, Java hiện đại… |
 | [`solutions`](https://github.com/thienpvt/java-zero-to-hero/tree/solutions) | Lời giải cho cả Phase 00 và Phase 01. | Đối chiếu **sau** khi tự làm và chạy test. |
 
-**Nhánh cục bộ:** `solutions` chứa lời giải Phase 00–05/09; `exercises` là nhánh khung bài (kiểm tra commit cục bộ trước khi dùng Phase 04/05/09). Dùng `git switch exercises` để làm bài, `git switch solutions` để đối chiếu sau khi tự làm; không suy ra nội dung remote từ các nhánh cục bộ.
+**Nhánh cục bộ:** `solutions` chứa lời giải toàn bộ Phase 00–09; `exercises` là nhánh khung bài thực hành tương ứng. Dùng `git switch exercises` để làm bài, `git switch solutions` để đối chiếu sau khi tự làm; không suy ra nội dung remote từ các nhánh cục bộ.
 
 ## Bắt đầu
 
@@ -43,6 +43,12 @@ Trên macOS/Linux, dùng `./mvnw` thay cho `.\mvnw.cmd`. Muốn xem khác biệt
 - [Java Core nâng cao](01-java-core-advanced.md)
 - [JVM & Concurrency](02-jvm-concurrency.md)
 - [Clean Code & Design Patterns](03-clean-code-design-patterns.md)
+- [Database & Persistence](04-database-persistence.md)
+- [Spring Boot](05-spring-boot.md)
+- [Testing](06-testing.md)
+- [Distributed Systems (Redis & Kafka)](07-distributed-systems.md)
+- [Production & DevOps Fundamentals](08-production-devops.md)
+- [Algorithms & System Design](09-algorithms-system-design.md)
 - [Bốn kho bài luyện thêm sau các domain](java-practice-next.md)
 
 ### Guide/spec Phase 04/05/09 trong commit cục bộ
