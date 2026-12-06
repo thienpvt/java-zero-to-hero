@@ -1,6 +1,7 @@
 package phase04.d09_jdbc;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase04.support.Predictions.assertPrediction;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -17,17 +18,20 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import phase04.support.PostgresFixture;
 
 @Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_JdbcResourcesTest {
     private static PostgresFixture fixture;
     // Provided non-DDL schema; independent of learner migrations and JDBC answer SQL.
@@ -43,56 +47,8 @@ class Ex01_JdbcResourcesTest {
             INSERT INTO orders(id,customer_id,status,created_at) VALUES (901,1,'NEW',TIMESTAMPTZ '2026-01-01 00:00:00+00');
             """;
 
-    @BeforeAll static void startDatabase() { fixture = PostgresFixture.start(); }
-    @AfterAll static void stopDatabase() { if (fixture != null) fixture.close(); }
+    @BeforeAll static void startDatabase() { fixture = PostgresFixture.shared(); }
     @BeforeEach void resetDatabase() throws SQLException { fixture.reset(SCHEMA, SEED); }
-
-    @Test @DisplayName("Q1 — Order ID số tách khỏi tên product có dạng SQL")
-    void q01_bindsNumericOrderAndLiteralProductName() throws SQLException {
-        var ds = fixture.dataSource();
-        var order = Ex01_JdbcResources.findOrder(ds, 901).orElseThrow();
-        assertEquals(new Ex01_JdbcResources.OrderRow(901, 1, Instant.parse("2026-01-01T00:00:00Z"), "NEW"), order);
-        assertTrue(Ex01_JdbcResources.findOrder(ds, 999).isEmpty());
-        assertEquals(List.of(new Ex01_JdbcResources.Product(1, "Tea", 4, new BigDecimal("12.50"))),
-                Ex01_JdbcResources.findProductByName(ds, "Tea"));
-        assertEquals(List.of(new Ex01_JdbcResources.Product(2, "x' OR '1'='1", 2, new BigDecimal("5.00"))),
-                Ex01_JdbcResources.findProductByName(ds, "x' OR '1'='1"));
-        assertTrue(Ex01_JdbcResources.findProductByName(ds, "absent' OR true --").isEmpty());
-    }
-
-    @Test @DisplayName("B9 — Conditional stock update, quantity hợp lệ và invalid control")
-    void b09_reducesOnlyAvailableStock() throws SQLException {
-        var ds = fixture.dataSource();
-        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 1, 2));
-        assertEquals(2, stock(1));
-        assertEquals(0, Ex01_JdbcResources.reduceStock(ds, 1, 3));
-        assertEquals(0, Ex01_JdbcResources.reduceStock(ds, 999, 1));
-        for (int quantity : new int[] {0, -1, 1001}) {
-            assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcResources.reduceStock(ds, 1, quantity));
-            assertEquals(2, stock(1));
-        }
-        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 3, 1000));
-        assertEquals(0, stock(3));
-    }
-
-    @Test @DisplayName("Q4 — Đóng ResultSet, statement rồi connection thật, kể cả khi SQL lỗi")
-    void q04_closesRealResourcesOnSuccessAndFailure() throws SQLException {
-        List<String> closed = new ArrayList<>();
-        DataSource ds = (DataSource) track(fixture.dataSource(), DataSource.class, closed);
-        assertTrue(Ex01_JdbcResources.findOrder(ds, 901).isPresent());
-        assertEquals(List.of("ResultSet", "PreparedStatement", "Connection"), closed);
-        closed.clear();
-        assertEquals(1, Ex01_JdbcResources.findProductByName(ds, "Tea").size());
-        assertEquals(List.of("ResultSet", "PreparedStatement", "Connection"), closed);
-        closed.clear();
-        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 1, 1));
-        assertEquals(List.of("PreparedStatement", "Connection"), closed);
-        closed.clear();
-        execute("ALTER TABLE orders RENAME TO unavailable_orders");
-        var failure = assertThrows(SQLException.class, () -> Ex01_JdbcResources.findOrder(ds, 901));
-        assertEquals("42P01", failure.getSQLState());
-        assertEquals(List.of("PreparedStatement", "Connection"), closed);
-    }
 
     @Test @DisplayName("B9 — Bind literal, SQL failure được trả về; Hikari lease tái sử dụng trong 2 giây")
     void b09_bindsValuesAndReturnsPoolLease() {
@@ -140,6 +96,108 @@ class Ex01_JdbcResourcesTest {
                 assertEquals("", output.toString()); // DAO must not print URL, password or results.
             }
         });
+    }
+
+    @Test @DisplayName("B9 — Conditional stock update, quantity hợp lệ và invalid control")
+    void b09_reducesOnlyAvailableStock() throws SQLException {
+        var ds = fixture.dataSource();
+        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 1, 2));
+        assertEquals(2, stock(1));
+        assertEquals(0, Ex01_JdbcResources.reduceStock(ds, 1, 3));
+        assertEquals(0, Ex01_JdbcResources.reduceStock(ds, 999, 1));
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcResources.reduceStock(null, 1, 1));
+        for (int quantity : new int[] {0, -1, 1001}) {
+            assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcResources.reduceStock(ds, 1, quantity));
+            assertEquals(2, stock(1));
+        }
+        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 3, 1000));
+        assertEquals(0, stock(3));
+    }
+
+    @Test @DisplayName("Q1 — Order ID số tách khỏi tên product có dạng SQL")
+    void q01_bindsNumericOrderAndLiteralProductName() throws SQLException {
+        var ds = fixture.dataSource();
+        var order = Ex01_JdbcResources.findOrder(ds, 901).orElseThrow();
+        assertEquals(new Ex01_JdbcResources.OrderRow(901, 1, Instant.parse("2026-01-01T00:00:00Z"), "NEW"), order);
+        assertTrue(Ex01_JdbcResources.findOrder(ds, 999).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcResources.findOrder(null, 901));
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcResources.findProductByName(ds, null));
+        assertEquals(List.of(new Ex01_JdbcResources.Product(1, "Tea", 4, new BigDecimal("12.50"))),
+                Ex01_JdbcResources.findProductByName(ds, "Tea"));
+        assertEquals(List.of(new Ex01_JdbcResources.Product(2, "x' OR '1'='1", 2, new BigDecimal("5.00"))),
+                Ex01_JdbcResources.findProductByName(ds, "x' OR '1'='1"));
+        assertTrue(Ex01_JdbcResources.findProductByName(ds, "absent' OR true --").isEmpty());
+    }
+
+    @Test @DisplayName("Q2 — Dự đoán ORDER BY ? là no-op và allowlist sort cột động an toàn")
+    void q02_boundPlaceholderSortsByConstantAndAllowlistSortsByColumn() throws SQLException {
+        var ds = fixture.dataSource();
+        var control = Ex01_JdbcResources.listProductsSorted(ds, "price_desc");
+        assertEquals(List.of("Tea", "x' OR '1'='1", "Bulk"),
+                control.stream().map(Ex01_JdbcResources.Product::name).toList());
+        assertThrows(UnsupportedOperationException.class, control::clear);
+
+        // Chèn lại theo thứ tự giá tăng dần để kiểm chứng ORDER BY ? DESC với "price" không sắp theo cột price.
+        execute("TRUNCATE products RESTART IDENTITY CASCADE");
+        execute("INSERT INTO products(id,name,price,stock) VALUES "
+                + "(1,'Bulk',0.01,100),(2,'Book',5.00,10),(3,'Tea',12.50,4)");
+
+        List<String> boundNames = new ArrayList<>();
+        try (var c = ds.getConnection();
+             var ps = c.prepareStatement("SELECT name FROM products ORDER BY ? DESC")) {
+            ps.setString(1, "price");
+            try (var rs = ps.executeQuery()) {
+                while (rs.next()) boundNames.add(rs.getString(1));
+            }
+        }
+        assertEquals(List.of("Bulk", "Book", "Tea"), boundNames);
+        List<String> allowlistPriceDesc = Ex01_JdbcResources.listProductsSorted(ds, "price_desc")
+                .stream().map(Ex01_JdbcResources.Product::name).toList();
+        assertEquals(List.of("Tea", "Book", "Bulk"), allowlistPriceDesc);
+        boolean boundSortedByPrice = boundNames.equals(allowlistPriceDesc);
+        assertPrediction("Q2_BOUND_ORDER_BY_PARAM_SORTS_COLUMN", boundSortedByPrice,
+                Ex01_JdbcResources.Q2_BOUND_ORDER_BY_PARAM_SORTS_COLUMN,
+                "Placeholder ? chỉ bind giá trị chuỗi 'price', nên PostgreSQL ORDER BY hằng số 'price' (no-op) thay vì cột price.");
+
+        assertEquals(List.of("Book", "Bulk", "Tea"),
+                Ex01_JdbcResources.listProductsSorted(ds, "name").stream().map(Ex01_JdbcResources.Product::name).toList());
+        assertEquals(List.of("Tea", "Book", "Bulk"),
+                Ex01_JdbcResources.listProductsSorted(ds, "stock_asc").stream().map(Ex01_JdbcResources.Product::name).toList());
+
+        AtomicInteger getConnectionCalls = new AtomicInteger();
+        DataSource countingDs = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(),
+                new Class<?>[] {DataSource.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("getConnection")) getConnectionCalls.incrementAndGet();
+                    return method.invoke(ds, args);
+                });
+        for (String bad : new String[] {null, "", "price", "name; DROP TABLE products", "id"}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> Ex01_JdbcResources.listProductsSorted(countingDs, bad));
+        }
+        assertEquals(0, getConnectionCalls.get(), "sortKey không hợp lệ phải bị từ chối trước khi chạm DataSource");
+        assertEquals(3, Ex01_JdbcResources.listProductsSorted(ds, "name").size());
+    }
+
+    @Test @DisplayName("Q4 — Đóng ResultSet, statement rồi connection thật, kể cả khi SQL lỗi")
+    void q04_closesRealResourcesOnSuccessAndFailure() throws SQLException {
+        List<String> closed = new ArrayList<>();
+        DataSource ds = (DataSource) track(fixture.dataSource(), DataSource.class, closed);
+        assertTrue(Ex01_JdbcResources.findOrder(ds, 901).isPresent());
+        assertEquals(List.of("ResultSet", "PreparedStatement", "Connection"), closed);
+        closed.clear();
+        assertEquals(1, Ex01_JdbcResources.findProductByName(ds, "Tea").size());
+        assertEquals(List.of("ResultSet", "PreparedStatement", "Connection"), closed);
+        closed.clear();
+        assertEquals(3, Ex01_JdbcResources.listProductsSorted(ds, "name").size());
+        assertEquals(List.of("ResultSet", "PreparedStatement", "Connection"), closed);
+        closed.clear();
+        assertEquals(1, Ex01_JdbcResources.reduceStock(ds, 1, 1));
+        assertEquals(List.of("PreparedStatement", "Connection"), closed);
+        closed.clear();
+        execute("ALTER TABLE orders RENAME TO unavailable_orders");
+        var failure = assertThrows(SQLException.class, () -> Ex01_JdbcResources.findOrder(ds, 901));
+        assertEquals("42P01", failure.getSQLState());
+        assertEquals(List.of("PreparedStatement", "Connection"), closed);
     }
 
     // Instrument real JDBC calls only; no simulated SQL or canned results.

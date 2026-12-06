@@ -2,44 +2,130 @@ package phase04.d15_deadlocks;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Map;
+import java.util.TreeMap;
 import javax.sql.DataSource;
 
 /**
- * Deadlock/retry — B15: whole transaction, fresh connection, tối đa 10 attempts trong lab.
+ * Deadlock, lock wait timeout và retry transaction — B15: whole transaction, fresh connection,
+ * thứ tự lock nhất quán và giới hạn tối đa 10 attempts trong lab.
+ *
  * <p>Nguồn: 04-database-persistence.md, mục 15. Cần trước: JDBC rollback và PostgreSQL row lock.
- * Bắt đầu: hoàn thành retryTransaction, chạy Ex01_DeadlockRetryTest trên PostgreSQL 18.
- * Debug: log attempt/SQLSTATE, lock 1 rồi 2 nhất quán; future/query/gate luôn có deadline.
+ * Bắt đầu: hoàn thành dự đoán {@code Q1}, {@code Q3} và hai phương thức
+ * {@code retryTransaction}, {@code reserveMultipleCanonicalOrder}; chạy {@code Ex01_DeadlockRetryTest}
+ * trên PostgreSQL 18.
+ * Debug: log attempt/SQLSTATE, lock product theo id tăng dần; future/query/gate luôn có deadline.
  * Tài liệu: https://www.postgresql.org/docs/18/mvcc-serialization-failure-handling.html
  * Hoàn thành: 40P01/40001 thật, bounded fresh retries, lỗi khác không retry, rollback nguyên tử.
- * SqlWork chỉ tác dụng DB; không gọi payment/email. Caller không tự commit trong work.
+ * {@code SqlWork} chỉ tác dụng DB; không gọi payment/email. Caller không tự commit trong {@code work}.
+ *
+ * <p>Hợp đồng API:
+ * <ul>
+ *   <li>{@code retryTransaction(DataSource ds, int maxAttempts, SqlWork<T> work)}:
+ *     <ul>
+ *       <li>Validation: {@code ds == null || work == null || maxAttempts < 1 || maxAttempts > 10}
+ *           ném {@link IllegalArgumentException} trước khi lấy connection.</li>
+ *       <li>Interrupt: nếu {@code Thread.currentThread().isInterrupted()} trước một attempt, giữ nguyên
+ *           cờ interrupt và ném {@link SQLException} với {@code SQLSTATE = "HY008"} mà không gọi {@code work}.</li>
+ *       <li>Mỗi attempt mở một {@link Connection} mới từ {@code ds}, gọi {@code setAutoCommit(false)},
+ *           chạy {@code work.run(c)} một lần và {@code c.commit()} một lần.</li>
+ *       <li>Chỉ retry khi {@code work.run(c)} hoặc {@code c.commit()} ném {@link SQLException} có
+ *           {@code SQLSTATE} (duyệt cả chuỗi {@code getNextException()} và {@code getCause()} nếu là
+ *           {@code SQLException}) bằng {@code "40001"} (serialization failure) hoặc {@code "40P01"}
+ *           (deadlock detected). Không bao giờ retry nếu {@code close()} ném lỗi sau khi {@code commit()}
+ *           đã thành công.</li>
+ *       <li>Khi attempt thất bại, gọi {@code c.rollback()} (nếu rollback lỗi thì gắn bằng
+ *           {@code addSuppressed}); nếu không retry được hoặc đã hết {@code maxAttempts}, ném lại
+ *           đúng object ngoại lệ gốc ({@code assertSame}). {@link RuntimeException} và {@link Error}
+ *           rollback và ném lại ngay, không retry.</li>
+ *     </ul>
+ *   </li>
+ *   <li>{@code reserveMultipleCanonicalOrder(Connection c, Map<Long, Integer> quantitiesByProductId)}:
+ *     <ul>
+ *       <li>Validation trước SQL: {@code c != null}, {@code !c.getAutoCommit()},
+ *           {@code quantitiesByProductId != null && !quantitiesByProductId.isEmpty()}, mọi entry
+ *           đều có {@code productId != null && productId >= 1} và {@code quantity != null && 1 <= quantity <= 1000};
+ *           vi phạm ném {@link IllegalArgumentException}.</li>
+ *       <li>Sắp xếp tất cả {@code productId} theo thứ tự tăng dần nghiêm ngặt (canonical order)
+ *           để hai transaction mua cùng tập sản phẩm khác thứ tự đầu vào không bao giờ tạo vòng chờ lock.</li>
+ *       <li>Pha 1: khóa từng sản phẩm theo thứ tự tăng dần bằng
+ *           {@code SELECT stock FROM products WHERE id = ? FOR UPDATE}; nếu bất kỳ sản phẩm nào
+ *           thiếu hoặc {@code stock < qty} thì trả {@code false} ngay mà không sửa đổi dòng nào.</li>
+ *       <li>Pha 2: khi mọi sản phẩm đều đủ hàng, trừ kho theo cùng thứ tự bằng
+ *           {@code UPDATE products SET stock = stock - ? WHERE id = ?} và trả {@code true}.</li>
+ *     </ul>
+ *   </li>
+ * </ul>
+ *
  * <p>
- * Q1 [TỰ TRẢ LỜI] Deadlock khác lock wait timeout như thế nào?
- * Bắt đầu: viết ANSWER Q1 với vòng chờ hai row và chờ đơn không có vòng.
- * Hoàn thành khi phân biệt SQLSTATE và deadline bảo vệ test khỏi treo.
+ * Q1 [DỰ ĐOÁN + CODE] Deadlock khác lock wait timeout như thế nào?
+ *   Bắt đầu: điền {@code Q1_DEADLOCK_SQLSTATE} (SQLSTATE PostgreSQL khi phát hiện vòng chờ deadlock)
+ *   và {@code Q1_LOCK_WAIT_TIMEOUT_SQLSTATE} (SQLSTATE PostgreSQL khi hết lock wait / {@code NOWAIT}).
+ *   Sau đó cài {@code reserveMultipleCanonicalOrder} và chạy {@code q01_deadlockVsLockWaitTimeoutAndCanonicalOrder}.
+ *   Hoàn thành khi phân biệt đúng SQLSTATE và hai worker truyền thứ tự ngược nhau không bao giờ deadlock.
  * <p>
  * Q2 [CODE] Vì sao chỉ retry câu lệnh bị lỗi có thể sai?
- * Bắt đầu: cài retryTransaction, chạy q02 kiểm tra đọc lại state và rollback attempt cũ.
- * Hoàn thành khi mỗi attempt mở connection mới, run work một lần, commit một lần.
+ *   Bắt đầu: cài {@code retryTransaction}, chạy {@code q02_freshTransactionAndRollback} kiểm tra đọc lại state
+ *   và rollback attempt cũ.
+ *   Hoàn thành khi mỗi attempt mở connection mới, run work một lần, commit một lần.
  * <p>
- * Q3 [TỰ TRẢ LỜI] SQLSTATE `40001` báo loại lỗi nào trong PostgreSQL?
- * Bắt đầu: viết ANSWER Q3, chạy B15 Serializable write skew trên hai hàng riêng.
- * Hoàn thành khi phân biệt serialization failure với 40P01 và lỗi mạng commit không rõ.
+ * Q3 [DỰ ĐOÁN] SQLSTATE `40001` báo loại lỗi nào trong PostgreSQL?
+ *   Bắt đầu: điền {@code Q3_SERIALIZATION_FAILURE_SQLSTATE}, chạy {@code q03_serializationFailurePrediction}
+ *   và thí nghiệm {@code b15_serializationThenRetry}.
+ *   Hoàn thành khi phân biệt serialization failure với {@code 40P01} và lỗi mạng commit không rõ.
  * <p>
  * Q4 [CODE] Retry không giới hạn có thể gây vấn đề gì?
- * Bắt đầu: giới hạn maxAttempts 1–10, chạy q04 cho cả retryable và nonretryable SQLSTATE.
- * Hoàn thành khi hết budget ném lỗi cuối, Runtime/Error không retry, interrupt giữ flag.
+ *   Bắt đầu: giới hạn {@code maxAttempts} 1–10, chạy {@code q04_boundedClassifierAndFailures} cho cả
+ *   retryable và non-retryable SQLSTATE.
+ *   Hoàn thành khi hết budget ném lỗi cuối, Runtime/Error không retry, interrupt giữ flag.
  * <p>
  * Q5 [TỰ TRẢ LỜI] Vì sao gọi payment API trong transaction khiến retry nguy hiểm?
- * Bắt đầu: viết ANSWER Q5 với payment thành công trước DB rollback.
- * Hoàn thành khi chỉ rõ rollback DB không hoàn tác external side effect.
+ *   Bắt đầu: viết {@code ANSWER Q5} với tình huống payment thành công trước DB rollback.
+ *   Hoàn thành khi chỉ rõ rollback DB không hoàn tác external side effect.
  */
 public class Ex01_DeadlockRetry {
     @FunctionalInterface
-    interface SqlWork<T> { T run(Connection connection) throws SQLException; }
+    interface SqlWork<T> {
+        T run(Connection connection) throws SQLException;
+    }
 
+    // Q1a — PostgreSQL SQLSTATE khi phát hiện deadlock (deadlock_detected).
+    static final String Q1_DEADLOCK_SQLSTATE = null;
+    // Q1b — PostgreSQL SQLSTATE khi hết lock_timeout hoặc FOR UPDATE NOWAIT (lock_not_available).
+    static final String Q1_LOCK_WAIT_TIMEOUT_SQLSTATE = null;
+    // Q3 — PostgreSQL SQLSTATE cho serialization failure (SSI write skew / serialization_failure).
+    static final String Q3_SERIALIZATION_FAILURE_SQLSTATE = null;
+
+    /**
+     * Thực thi {@code work} trong transaction có giới hạn số lần thử lại khi gặp {@code 40001} hoặc {@code 40P01}.
+     *
+     * @param ds          nguồn kết nối DB (không null)
+     * @param maxAttempts số lần thử tối đa trong khoảng {@code 1..10}
+     * @param work        tác vụ DB thuần túy không tự commit và không có side effect ngoài DB (không null)
+     * @param <T>         kiểu giá trị trả về
+     * @return kết quả của attempt commit thành công
+     * @throws IllegalArgumentException nếu tham số không hợp lệ
+     * @throws SQLException             nếu interrupt ({@code HY008}), lỗi không retryable hoặc hết budget
+     */
     static <T> T retryTransaction(DataSource ds, int maxAttempts, SqlWork<T> work) throws SQLException {
         throw new UnsupportedOperationException("TODO B15");
     }
+
+    /**
+     * Khóa và trừ tồn kho nhiều sản phẩm theo thứ tự {@code productId} tăng dần để ngăn deadlock.
+     *
+     * @param c                     connection đã mở transaction tường minh ({@code getAutoCommit() == false})
+     * @param quantitiesByProductId map {@code productId -> quantity} không rỗng; {@code productId >= 1}, {@code quantity} 1..1000
+     * @return {@code true} nếu mọi sản phẩm tồn tại và đủ stock để trừ toàn bộ; {@code false} nếu thiếu hàng/sản phẩm (không sửa DB)
+     * @throws IllegalArgumentException nếu tham số sai hoặc auto-commit đang bật
+     * @throws SQLException             nếu lỗi truy cập DB
+     */
+    static boolean reserveMultipleCanonicalOrder(Connection c, Map<Long, Integer> quantitiesByProductId)
+            throws SQLException {
+        throw new UnsupportedOperationException("TODO Q1");
+    }
+
+    //
 }
 
 /* ANSWER Q1:

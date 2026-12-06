@@ -1,21 +1,25 @@
 package phase04.d07_transactions;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase04.support.Predictions.assertPrediction;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import phase04.support.PostgresFixture;
 
 @Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_OrderTransactionTest {
     private static PostgresFixture fixture;
     // Provided independent schema, not learner d01 migrations or transaction answers.
@@ -30,9 +34,68 @@ class Ex01_OrderTransactionTest {
             INSERT INTO products(id,name,price,stock) VALUES (1,'Tea',12.50,4),(2,'Book',5.00,0),(3,'Bulk',0.01,1000);
             """;
 
-    @BeforeAll static void startDatabase() { fixture = PostgresFixture.start(); }
-    @AfterAll static void stopDatabase() { if (fixture != null) fixture.close(); }
+    @BeforeAll static void startDatabase() { fixture = PostgresFixture.shared(); }
     @BeforeEach void resetDatabase() throws SQLException { fixture.reset(SCHEMA, SEED); }
+
+    @Test @DisplayName("B7 — Product mất sau item hợp lệ rollback cả stock và items")
+    void b07_missingProductRollsBack() throws SQLException {
+        createControl();
+        assertThrows(Ex01_OrderTransaction.InsufficientStockException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1,
+                        List.of(new Ex01_OrderTransaction.Line(1, 1), new Ex01_OrderTransaction.Line(999, 1))));
+        assertUnchanged();
+    }
+
+    @Test @DisplayName("B7 — SQLException giữ SQLSTATE; customer sai và order trùng không thành công")
+    void b07_preservesSqlFailure() throws SQLException {
+        createControl();
+        var missingCustomer = assertThrows(SQLException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 999,
+                        List.of(new Ex01_OrderTransaction.Line(1, 1))));
+        assertEquals("23503", missingCustomer.getSQLState());
+        assertUnchanged();
+        var duplicate = assertThrows(SQLException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 900, 1,
+                        List.of(new Ex01_OrderTransaction.Line(1, 1))));
+        assertEquals("23505", duplicate.getSQLState());
+        assertUnchanged();
+    }
+
+    @Test @DisplayName("B7 — Input rỗng, null, ID không dương, trùng và quantity ngoài 1–1000 không đổi stock")
+    void b07_rejectsInvalidInputsWithoutWrites() throws SQLException {
+        createControl();
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.create(null, 901, 1, List.of(new Ex01_OrderTransaction.Line(1, 1))));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 0, 1, List.of(new Ex01_OrderTransaction.Line(1, 1))));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 0, List.of(new Ex01_OrderTransaction.Line(1, 1))));
+        List<List<Ex01_OrderTransaction.Line>> invalid = Arrays.asList(null, List.of(),
+                Arrays.asList((Ex01_OrderTransaction.Line) null),
+                List.of(new Ex01_OrderTransaction.Line(0, 1)),
+                List.of(new Ex01_OrderTransaction.Line(1, 0)),
+                List.of(new Ex01_OrderTransaction.Line(1, -1)),
+                List.of(new Ex01_OrderTransaction.Line(3, 1001)),
+                List.of(new Ex01_OrderTransaction.Line(1, 1), new Ex01_OrderTransaction.Line(1, 1)));
+        for (var lines : invalid) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1, lines));
+            assertUnchanged();
+        }
+        Ex01_OrderTransaction.create(fixture.dataSource(), 902, 1,
+                List.of(new Ex01_OrderTransaction.Line(3, 1000)));
+        assertEquals(0, scalar("SELECT stock FROM products WHERE id=3"));
+        assertEquals(1000, scalar("SELECT quantity FROM order_items WHERE order_id=902"));
+    }
+
+    @Test @DisplayName("B7 — Item đầu hợp lệ, item sau thiếu stock rollback toàn order")
+    void b07_rollsBackAllWrites() throws SQLException {
+        createControl();
+        assertThrows(Ex01_OrderTransaction.InsufficientStockException.class,
+                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1,
+                        List.of(new Ex01_OrderTransaction.Line(1, 2), new Ex01_OrderTransaction.Line(2, 1))));
+        assertUnchanged();
+    }
 
     @Test @DisplayName("Q1 — Order, items, stock và giá snapshot cùng commit")
     void q01_commitsOrderItemsAndServerPrice() throws SQLException {
@@ -59,57 +122,24 @@ class Ex01_OrderTransactionTest {
         }
     }
 
-    @Test @DisplayName("B7 — Item đầu hợp lệ, item sau thiếu stock rollback toàn order")
-    void b07_rollsBackAllWrites() throws SQLException {
-        createControl();
-        assertThrows(Ex01_OrderTransaction.InsufficientStockException.class,
-                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1,
-                        List.of(new Ex01_OrderTransaction.Line(1, 2), new Ex01_OrderTransaction.Line(2, 1))));
-        assertUnchanged();
-    }
-
-    @Test @DisplayName("B7 — Product mất sau item hợp lệ rollback cả stock và items")
-    void b07_missingProductRollsBack() throws SQLException {
-        createControl();
-        assertThrows(Ex01_OrderTransaction.InsufficientStockException.class,
-                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1,
-                        List.of(new Ex01_OrderTransaction.Line(1, 1), new Ex01_OrderTransaction.Line(999, 1))));
-        assertUnchanged();
-    }
-
-    @Test @DisplayName("B7 — Input rỗng, null, trùng và quantity ngoài 1–1000 không đổi stock")
-    void b07_rejectsInvalidInputsWithoutWrites() throws SQLException {
-        createControl();
-        List<List<Ex01_OrderTransaction.Line>> invalid = Arrays.asList(null, List.of(),
-                Arrays.asList((Ex01_OrderTransaction.Line) null),
-                List.of(new Ex01_OrderTransaction.Line(1, 0)),
-                List.of(new Ex01_OrderTransaction.Line(1, -1)),
-                List.of(new Ex01_OrderTransaction.Line(3, 1001)),
-                List.of(new Ex01_OrderTransaction.Line(1, 1), new Ex01_OrderTransaction.Line(1, 1)));
-        for (var lines : invalid) {
-            assertThrows(IllegalArgumentException.class,
-                    () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 1, lines));
-            assertUnchanged();
-        }
-        Ex01_OrderTransaction.create(fixture.dataSource(), 902, 1,
-                List.of(new Ex01_OrderTransaction.Line(3, 1000)));
-        assertEquals(0, scalar("SELECT stock FROM products WHERE id=3"));
-        assertEquals(1000, scalar("SELECT quantity FROM order_items WHERE order_id=902"));
-    }
-
-    @Test @DisplayName("B7 — SQLException giữ SQLSTATE; customer sai và order trùng không thành công")
-    void b07_preservesSqlFailure() throws SQLException {
-        createControl();
-        var missingCustomer = assertThrows(SQLException.class,
-                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 901, 999,
-                        List.of(new Ex01_OrderTransaction.Line(1, 1))));
-        assertEquals("23503", missingCustomer.getSQLState());
-        assertUnchanged();
-        var duplicate = assertThrows(SQLException.class,
-                () -> Ex01_OrderTransaction.create(fixture.dataSource(), 900, 1,
-                        List.of(new Ex01_OrderTransaction.Line(1, 1))));
-        assertEquals("23505", duplicate.getSQLState());
-        assertUnchanged();
+    @Test @DisplayName("Q2 — MVCC: reader không bị writer chưa commit chặn và đọc stock đã commit")
+    void q02_mvccReaderDoesNotBlockAndSeesCommittedStock() throws SQLException {
+        int seenStock = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> Ex01_OrderTransaction.readCommittedStockDuringUncommittedUpdate(fixture.dataSource(), 1L, 99));
+        assertPrediction("Q2_MVCC_READER_BLOCKS_ON_UNCOMMITTED_UPDATE", false,
+                Ex01_OrderTransaction.Q2_MVCC_READER_BLOCKS_ON_UNCOMMITTED_UPDATE,
+                "Trong PostgreSQL MVCC, câu lệnh SELECT đọc snapshot đã commit và không chờ row lock của writer chưa commit.");
+        assertPrediction("Q2_MVCC_READER_SEEN_STOCK", seenStock,
+                Ex01_OrderTransaction.Q2_MVCC_READER_SEEN_STOCK,
+                "READ COMMITTED không thấy thay đổi chưa commit (99) mà thấy giá trị đã commit trước đó (4).");
+        assertEquals(4, seenStock);
+        assertEquals(4, scalar("SELECT stock FROM products WHERE id=1"));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.readCommittedStockDuringUncommittedUpdate(null, 1L, 99));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.readCommittedStockDuringUncommittedUpdate(fixture.dataSource(), 0L, 99));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_OrderTransaction.readCommittedStockDuringUncommittedUpdate(fixture.dataSource(), 1L, -1));
     }
 
     private void createControl() throws SQLException {

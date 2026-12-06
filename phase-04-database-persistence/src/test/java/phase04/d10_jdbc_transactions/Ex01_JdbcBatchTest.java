@@ -1,6 +1,7 @@
 package phase04.d10_jdbc_transactions;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase04.support.Predictions.assertPrediction;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -9,17 +10,20 @@ import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Set;
 import javax.sql.DataSource;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import phase04.support.PostgresFixture;
 
 @Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_JdbcBatchTest {
     private static PostgresFixture fixture;
     // Provided fixed schema, independent of learner migrations and batch implementation.
@@ -35,31 +39,8 @@ class Ex01_JdbcBatchTest {
             INSERT INTO orders(id,customer_id,status,created_at) VALUES (900,1,'NEW',TIMESTAMPTZ '2026-01-01 00:00:00+00'),(901,1,'NEW',TIMESTAMPTZ '2026-01-02 00:00:00+00');
             """;
 
-    @BeforeAll static void startDatabase() { fixture = PostgresFixture.start(); }
-    @AfterAll static void stopDatabase() { if (fixture != null) fixture.close(); }
+    @BeforeAll static void startDatabase() { fixture = PostgresFixture.shared(); }
     @BeforeEach void resetDatabase() throws SQLException { fixture.reset(SCHEMA, SEED); }
-
-    @Test @DisplayName("Q4 — Batch counts ứng với từng item; giá USD lấy từ DB")
-    void q04_checksCountsAndServerPriceSnapshots() throws SQLException {
-        createControl();
-        assertArrayEquals(new int[] {1, 1}, Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
-                List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(3, 1000))));
-        assertEquals(2, count(901));
-        assertEquals(1000, scalar("SELECT quantity FROM order_items WHERE order_id=901 AND product_id=3"));
-        execute("UPDATE products SET price=99.00 WHERE id=1");
-        try (var c = fixture.dataSource().getConnection(); var s = c.createStatement();
-             var r = s.executeQuery("SELECT product_id,quantity,unit_price FROM order_items WHERE order_id=900 ORDER BY product_id")) {
-            assertTrue(r.next());
-            assertEquals(1, r.getLong(1));
-            assertEquals(2, r.getInt(2));
-            assertEquals(new BigDecimal("12.50"), r.getBigDecimal(3));
-            assertTrue(r.next());
-            assertEquals(2, r.getLong(1));
-            assertEquals(1, r.getInt(2));
-            assertEquals(new BigDecimal("5.00"), r.getBigDecimal(3));
-            assertFalse(r.next());
-        }
-    }
 
     @Test @DisplayName("B10 — Valid-first, quantity 0 second: SQLSTATE và rollback cả batch")
     void b10_batchFailureRollsBack() throws SQLException {
@@ -80,6 +61,75 @@ class Ex01_JdbcBatchTest {
         assertArrayEquals(new int[] {1}, Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
                 List.of(new Ex01_JdbcBatch.Line(1, 1))));
         assertEquals(1, count(901));
+    }
+
+    @Test @DisplayName("B10 — Batch null/rỗng và tham số không hợp lệ không thành công giả")
+    void b10_rejectsEmptyBatch() throws SQLException {
+        createControl();
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(null, 901,
+                List.of(new Ex01_JdbcBatch.Line(1, 1))));
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 0,
+                List.of(new Ex01_JdbcBatch.Line(1, 1))));
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901, null));
+        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901, List.of()));
+        assertUnchanged();
+    }
+
+    @Test @DisplayName("B10 — Quantity -1/1001, trùng product và FK lỗi không giữ item đầu")
+    void b10_rejectsInvalidMembersAtomically() throws SQLException {
+        createControl();
+        for (int quantity : new int[] {-1, 1001}) {
+            var failure = assertThrows(SQLException.class,
+                    () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                            List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(2, quantity))));
+            assertEquals("23514", failure.getSQLState());
+            assertUnchanged();
+        }
+        var duplicate = assertThrows(SQLException.class,
+                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                        List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(1, 2))));
+        assertEquals("23505", duplicate.getSQLState());
+        assertUnchanged();
+        var missingOrder = assertThrows(SQLException.class,
+                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 999,
+                        List.of(new Ex01_JdbcBatch.Line(1, 1))));
+        assertEquals("23503", missingOrder.getSQLState());
+        assertUnchanged();
+        var missingProduct = assertThrows(SQLException.class,
+                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                        List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(999, 1))));
+        assertEquals("02000", missingProduct.getSQLState());
+        assertUnchanged();
+    }
+
+    @Test @DisplayName("Q1 — Dự đoán & thí nghiệm: autoCommit=true để lại ghi nửa chừng vs autoCommit=false rollback sạch")
+    void q01_autoCommitPartialWriteVsExplicitTransaction() throws SQLException {
+        try (var c = fixture.dataSource().getConnection();
+             var s = c.prepareStatement("INSERT INTO order_items(order_id,product_id,quantity,unit_price) VALUES (901,?,?,12.50)")) {
+            assertTrue(c.getAutoCommit());
+            s.setLong(1, 1L);
+            s.setInt(2, 1);
+            s.executeUpdate();
+            s.setLong(1, 2L);
+            s.setInt(2, 0);
+            var err = assertThrows(SQLException.class, s::executeUpdate);
+            assertEquals("23514", err.getSQLState());
+        }
+        int autoCommitRemaining = (int) count(901);
+        assertPrediction("Q1_AUTOCOMMIT_TRUE_REMAINING_ROWS", autoCommitRemaining,
+                Ex01_JdbcBatch.Q1_AUTOCOMMIT_TRUE_REMAINING_ROWS,
+                "Với autoCommit=true mặc định, câu lệnh 1 đã tự commit trước khi câu lệnh 2 vi phạm CHECK 23514 nên vẫn còn 1 dòng.");
+
+        execute("DELETE FROM order_items WHERE order_id=901");
+        createControl();
+        var batchErr = assertThrows(BatchUpdateException.class,
+                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                        List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(2, 0))));
+        assertEquals("23514", batchErr.getSQLState());
+        int rollbackRemaining = (int) count(901);
+        assertPrediction("Q1_AUTOCOMMIT_FALSE_ROLLBACK_ROWS", rollbackRemaining,
+                Ex01_JdbcBatch.Q1_AUTOCOMMIT_FALSE_ROLLBACK_ROWS,
+                "Khi tắt autoCommit và rollback trong catch, toàn bộ batch bị hủy nên còn 0 dòng.");
     }
 
     @Test @DisplayName("Q2 — Lỗi rollback bị suppressed; BatchUpdateException gốc không bị thay")
@@ -111,39 +161,38 @@ class Ex01_JdbcBatchTest {
         assertUnchanged();
     }
 
-    @Test @DisplayName("B10 — Quantity -1/1001, trùng product và FK lỗi không giữ item đầu")
-    void b10_rejectsInvalidMembersAtomically() throws SQLException {
+    @Test @DisplayName("Q4 — Batch counts ứng với từng item; giá USD lấy từ DB")
+    void q04_checksCountsAndServerPriceSnapshots() throws SQLException {
         createControl();
-        for (int quantity : new int[] {-1, 1001}) {
-            var failure = assertThrows(SQLException.class,
-                    () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
-                            List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(2, quantity))));
-            assertEquals("23514", failure.getSQLState());
-            assertUnchanged();
+        assertArrayEquals(new int[] {1, 1}, Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(3, 1000))));
+        assertEquals(2, count(901));
+        assertEquals(1000, scalar("SELECT quantity FROM order_items WHERE order_id=901 AND product_id=3"));
+        execute("UPDATE products SET price=99.00 WHERE id=1");
+        try (var c = fixture.dataSource().getConnection(); var s = c.createStatement();
+             var r = s.executeQuery("SELECT product_id,quantity,unit_price FROM order_items WHERE order_id=900 ORDER BY product_id")) {
+            assertTrue(r.next());
+            assertEquals(1, r.getLong(1));
+            assertEquals(2, r.getInt(2));
+            assertEquals(new BigDecimal("12.50"), r.getBigDecimal(3));
+            assertTrue(r.next());
+            assertEquals(2, r.getLong(1));
+            assertEquals(1, r.getInt(2));
+            assertEquals(new BigDecimal("5.00"), r.getBigDecimal(3));
+            assertFalse(r.next());
         }
-        var duplicate = assertThrows(SQLException.class,
-                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
-                        List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(1, 2))));
-        assertEquals("23505", duplicate.getSQLState());
-        assertUnchanged();
-        var missingOrder = assertThrows(SQLException.class,
-                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 999,
-                        List.of(new Ex01_JdbcBatch.Line(1, 1))));
-        assertEquals("23503", missingOrder.getSQLState());
-        assertUnchanged();
-        var missingProduct = assertThrows(SQLException.class,
-                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
-                        List.of(new Ex01_JdbcBatch.Line(1, 1), new Ex01_JdbcBatch.Line(999, 1))));
-        assertEquals("02000", missingProduct.getSQLState());
-        assertUnchanged();
     }
 
-    @Test @DisplayName("B10 — Batch null/rỗng không thành công giả")
-    void b10_rejectsEmptyBatch() throws SQLException {
+    @Test @DisplayName("Q5 — Dự đoán SQLSTATE nào có thể cân nhắc retry")
+    void q05_retryableSqlStatesPrediction() throws SQLException {
+        assertPrediction("Q5_RETRYABLE_SQLSTATES", Set.of("40001"), Ex01_JdbcBatch.Q5_RETRYABLE_SQLSTATES,
+                "23505 (unique), 23514 (check) và 42P01 (thiếu bảng) đều là lỗi dữ liệu hoặc schema — retry nguyên trạng vẫn lỗi; chỉ 40001 (serialization failure) là lỗi tranh chấp tạm thời có thể retry có giới hạn.");
         createControl();
-        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901, null));
-        assertThrows(IllegalArgumentException.class, () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901, List.of()));
-        assertUnchanged();
+        var checkViolation = assertThrows(BatchUpdateException.class,
+                () -> Ex01_JdbcBatch.insertItems(fixture.dataSource(), 901,
+                        List.of(new Ex01_JdbcBatch.Line(1, 0))));
+        assertEquals("23514", checkViolation.getSQLState());
+        assertFalse(Ex01_JdbcBatch.Q5_RETRYABLE_SQLSTATES.contains(checkViolation.getSQLState()));
     }
 
     private void createControl() throws SQLException {

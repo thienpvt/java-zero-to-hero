@@ -8,6 +8,7 @@ Module Maven `phase-04-database-persistence` chứa bài thực hành cho [17 m�
 
 | Nhãn | Ý nghĩa |
 |------|---------|
+| `[DỰ ĐOÁN]` | Điền hằng số dự đoán (`null` trên nhánh `exercises`) trước khi chạy test đối chiếu với PostgreSQL thật. |
 | `[CODE]` | Cài/hoàn thiện method được đánh dấu TODO để test kiểm tra hành vi DB. |
 | `[THÍ NGHIỆM]` | Chạy thí nghiệm có kiểm soát trên PostgreSQL và ghi quan sát trong khối `OBSERVATION`; không dùng ngưỡng thời gian làm điều kiện pass. |
 | `[TỰ TRẢ LỜI]` | Viết giải thích trong khối `ANSWER`; nội dung chữ được con người đối chiếu, không tự chấm. |
@@ -75,7 +76,8 @@ Mỗi package có đúng `Q1`–`Q5` (nguyên văn) và `Bn`:
 
 `phase04.support.PostgresFixture` là API công khai (test-only, `final`, `AutoCloseable`):
 
-- `static PostgresFixture start()` — khởi động một container PostgreSQL `18.0` dùng một lần cho mỗi lớp test.
+- `static PostgresFixture start()` — khởi động một container PostgreSQL `18.0` riêng biệt khi cần kiểm tra cô lập container.
+- `static PostgresFixture shared()` — dùng chung một container PostgreSQL `18.0` ấm trong cùng JVM test để chạy nhanh toàn bộ `d01`–`d17`, kết hợp `reset(...)` giữa các test.
 - `DataSource dataSource()`, `String jdbcUrl()`, `String username()`, `String password()`.
 - `void reset(String schemaSql, String seedSql) throws SQLException` — xóa schema `public`, tạo lại, chạy schema rồi seed trong **cùng một lớp test**. Reset chỉ chạy giữa các test trong lớp cục bộ; lớp có reset không chạy song song.
 - `close()`.
