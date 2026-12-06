@@ -9,18 +9,20 @@ import javax.sql.DataSource;
 /**
  * ACID và transaction boundary — B7: order, items và stock trong DB local.
  * <p>Nguồn: 04-database-persistence.md, mục 7. Cần trước: JDBC và bảng domain được cung cấp.
- * Bắt đầu: hoàn thành create, chạy Ex01_OrderTransactionTest trên PostgreSQL 18.
- * Giá USD dùng BigDecimal; Line không nhận giá hoặc tổng tiền từ caller.
+ * Bắt đầu: hoàn thành {@code create}, {@code readCommittedStockDuringUncommittedUpdate} và dự đoán Q2;
+ * chạy {@code Ex01_OrderTransactionTest} trên PostgreSQL 18.
+ * Giá USD dùng {@code BigDecimal}; {@code Line} không nhận giá hoặc tổng tiền từ caller.
  * Hoàn thành: control hợp lệ commit; valid-first/insufficient-second không để lại thay đổi.
  * Không gọi payment API, email hoặc mạng ngoài DB trong bài này.
  * <p>
  * Q1 [CODE] Transaction boundary của tạo order và giảm stock nên bao gồm thao tác nào?
- * Bắt đầu: cài create cho nhiều Line; kiểm tra q01 và b07 bằng connection mới sau mỗi lời gọi.
+ * Bắt đầu: cài {@code create} cho nhiều {@code Line}; kiểm tra {@code q01} và {@code b07} bằng connection mới sau mỗi lời gọi.
  * Hoàn thành khi order, snapshot items và stock cùng thành công hoặc cùng không thay đổi.
  * <p>
- * Q2 [TỰ TRẢ LỜI] MVCC giúp readers và writers tương tác ra sao?
- * Bắt đầu: viết ANSWER Q2, phân biệt snapshot với lock khi hai writer tranh một hàng.
- * Hoàn thành khi giải thích cả tương tác đọc/ghi và giới hạn của snapshot.
+ * Q2 [DỰ ĐOÁN + CODE] MVCC giúp readers và writers tương tác ra sao?
+ * Bắt đầu: điền {@code Q2_MVCC_READER_BLOCKS_ON_UNCOMMITTED_UPDATE} và {@code Q2_MVCC_READER_SEEN_STOCK} (thay {@code null}),
+ * cài {@code readCommittedStockDuringUncommittedUpdate}, chạy {@code q02_mvccReaderDoesNotBlockAndSeesCommittedStock} và viết ANSWER Q2.
+ * Hoàn thành khi chứng minh reader không bị chặn bởi row lock và chỉ thấy snapshot đã commit, đồng thời nêu giới hạn khi hai writer tranh một hàng.
  * <p>
  * Q3 [TỰ TRẢ LỜI] Local DB transaction không đảm bảo điều gì với payment API?
  * Bắt đầu: viết ANSWER Q3 bằng một tình huống DB và nhà cung cấp payment có kết quả khác nhau.
@@ -40,12 +42,30 @@ public class Ex01_OrderTransaction {
         InsufficientStockException(long productId) { super("Không đủ stock cho product " + productId); }
     }
 
+    // Q2 — Writer (autoCommit=false) UPDATE stock của product 1 (ban đầu=4) thành 99 nhưng chưa commit;
+    // reader độc lập (READ COMMITTED) SELECT stock của product 1: có bị chặn bởi row lock không, và đọc thấy giá trị nào?
+    static final Boolean Q2_MVCC_READER_BLOCKS_ON_UNCOMMITTED_UPDATE = false; // SOLUTION-VALUE
+    static final Integer Q2_MVCC_READER_SEEN_STOCK = 4; // SOLUTION-VALUE
+
+    /**
+     * Tạo đơn hàng mới, trừ tồn kho có điều kiện và ghi snapshot giá trong một local transaction.
+     * <ul>
+     *   <li>Validate đầu vào trước khi mở connection: ném {@link IllegalArgumentException} nếu {@code ds == null},
+     *       {@code orderId <= 0}, {@code customerId <= 0}, {@code items == null || items.isEmpty()},
+     *       phần tử {@code Line} null, {@code productId <= 0}, {@code quantity} ngoài {@code 1..1000}, hoặc trùng {@code productId} trong {@code items}.</li>
+     *   <li>Đặt {@code status = 'NEW'}, đọc {@code unit_price} từ {@code products.price} trên server qua {@code UPDATE ... WHERE id=? AND stock>=? RETURNING price}.</li>
+     *   <li>Nếu product thiếu hoặc {@code stock < quantity}, rollback mọi ghi trước đó trong cùng transaction và ném {@link InsufficientStockException}.</li>
+     *   <li>Nếu DB trả lỗi constraint (ví dụ {@code 23503} thiếu customer, {@code 23505} trùng {@code orderId}), rollback (gắn lỗi rollback qua {@code addSuppressed} nếu có) và ném nguyên {@link SQLException}.</li>
+     * </ul>
+     */
     static void create(DataSource ds, long orderId, long customerId, List<Line> items) throws SQLException {
         // SOLUTION-BEGIN throw B7
-        if (items == null || items.isEmpty()) throw new IllegalArgumentException("Order phải có items");
+        if (ds == null || orderId <= 0 || customerId <= 0 || items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("DataSource, orderId/customerId dương và items không rỗng bắt buộc");
+        }
         var productIds = new HashSet<Long>();
         for (var line : items) {
-            if (line == null || line.quantity() < 1 || line.quantity() > 1000
+            if (line == null || line.productId() <= 0 || line.quantity() < 1 || line.quantity() > 1000
                     || !productIds.add(line.productId())) {
                 throw new IllegalArgumentException("Line không hợp lệ hoặc product trùng");
             }
@@ -87,6 +107,50 @@ public class Ex01_OrderTransaction {
         }
         // SOLUTION-END
     }
+
+    /**
+     * Minh họa tương tác MVCC reader/writer ở mức {@code READ COMMITTED}:
+     * <ol>
+     *   <li>Mở {@code writerConn} ({@code autoCommit = false}) và chạy {@code UPDATE products SET stock = ? WHERE id = ?} nhưng CHƯA commit.</li>
+     *   <li>Mở {@code readerConn} độc lập, chạy {@code SELECT stock FROM products WHERE id = ?} và ghi nhận giá trị đọc được (không bị row lock của writer chặn).</li>
+     *   <li>Rollback {@code writerConn} trong mọi tình huống rồi trả về giá trị {@code stock} mà {@code readerConn} đã đọc.</li>
+     * </ol>
+     * Ném {@link IllegalArgumentException} nếu {@code ds == null || productId <= 0 || uncommittedNewStock < 0}.
+     */
+    static int readCommittedStockDuringUncommittedUpdate(DataSource ds, long productId, int uncommittedNewStock)
+            throws SQLException {
+        // SOLUTION-BEGIN throw Q2
+        if (ds == null || productId <= 0 || uncommittedNewStock < 0) {
+            throw new IllegalArgumentException("DataSource, productId dương và uncommittedNewStock >= 0 bắt buộc");
+        }
+        try (var writerConn = ds.getConnection()) {
+            writerConn.setAutoCommit(false);
+            try {
+                try (var update = writerConn.prepareStatement("UPDATE products SET stock = ? WHERE id = ?")) {
+                    update.setQueryTimeout(5);
+                    update.setInt(1, uncommittedNewStock);
+                    update.setLong(2, productId);
+                    if (update.executeUpdate() != 1) {
+                        throw new SQLException("Không tìm thấy product id=" + productId, "02000");
+                    }
+                }
+                try (var readerConn = ds.getConnection();
+                     var select = readerConn.prepareStatement("SELECT stock FROM products WHERE id = ?")) {
+                    select.setQueryTimeout(5);
+                    select.setLong(1, productId);
+                    try (var rs = select.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new SQLException("Không tìm thấy product id=" + productId, "02000");
+                        }
+                        return rs.getInt(1);
+                    }
+                }
+            } finally {
+                writerConn.rollback();
+            }
+        }
+        // SOLUTION-END
+    }
 }
 
 /* ANSWER Q1:
@@ -98,8 +162,8 @@ public class Ex01_OrderTransaction {
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * PostgreSQL MVCC cho reader đọc phiên bản hàng phù hợp snapshot, thường không chặn writer và ngược lại.
- * Writer cùng sửa một hàng vẫn có thể chờ row lock; snapshot không thay thế invariant hoặc conditional update.
+ * PostgreSQL MVCC cho reader đọc phiên bản hàng đã commit phù hợp snapshot, không bị chặn bởi row lock của writer chưa commit.
+ * Writer cùng sửa một hàng vẫn phải chờ row lock; snapshot không thay thế invariant hoặc conditional update.
  * Snapshot và anomaly còn phụ thuộc isolation level.
  * SOLUTION-END
  */

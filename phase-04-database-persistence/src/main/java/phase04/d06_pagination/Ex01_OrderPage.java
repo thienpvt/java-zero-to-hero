@@ -9,21 +9,25 @@ import javax.sql.DataSource;
 /**
  * Pagination — B6: so sánh offset và keyset khi dữ liệu thay đổi.
  * <p>Nguồn: 04-database-persistence.md, mục 6. Cần làm trước: B3–B5, ORDER BY và bind JDBC.
- * Bắt đầu: viết offsetPage/after, chạy Ex01_OrderPageTest; page zero-based, size 1–100.
- * Kiểm tra: chỉ đọc customer sở hữu, ASC(created_at,id), tie timestamp, insert giữa requests.
- * Hoàn thành: List bất biến, trang rỗng đúng, validation rõ và giải thích keyset không là global snapshot.
+ * Bắt đầu: điền hằng dự đoán Q2/Q4, viết {@code offsetPage}/{@code after}, chạy {@code Ex01_OrderPageTest}.
+ * Kiểm tra: chỉ đọc customer sở hữu, {@code ORDER BY created_at ASC, id ASC}, tie timestamp, insert giữa requests.
+ * Hoàn thành: {@code List} bất biến, trang rỗng đúng, validation rõ và giải thích keyset không là global snapshot.
  * <p>
  * Q1 [TỰ TRẢ LỜI] Vì sao {@code ORDER BY created_at} chưa chắc tạo thứ tự ổn định?
  * Bắt đầu: viết ANSWER Q1; kiểm tra timestamp trùng, hoàn thành khi nêu tie-breaker unique.
  * <p>
- * Q2 [TỰ TRẢ LỜI] Keyset pagination cần giữ thông tin gì từ trang trước?
- * Bắt đầu: viết ANSWER Q2; kiểm tra hàng cuối trang, hoàn thành khi nêu đủ tuple và phạm vi customer.
+ * Q2 [DỰ ĐOÁN + CODE] Keyset pagination cần giữ thông tin gì từ trang trước?
+ * Bắt đầu: điền {@code Q2_KEYSET_AFTER_TIE_IDS} (thay {@code null}), viết {@code after} dùng row-value
+ * {@code (created_at, id) > (?, ?)} và viết ANSWER Q2.
+ * Kiểm tra: với các đơn của customer 1 gồm {@code (1, T10)}, {@code (2, T10)}, {@code (3, T10)}, {@code (4, T20)},
+ * {@code after(ds, 1L, T10, 2L, 2)} trả ID nào; chạy {@code q02_keysetTieBreakPrediction}.
  * <p>
  * Q3 [TỰ TRẢ LỜI] Offset lớn có thể tốn kém vì sao?
  * Bắt đầu: viết ANSWER Q3; kiểm tra số hàng bị bỏ qua, hoàn thành khi phân biệt offset và seek.
  * <p>
- * Q4 [THÍ NGHIỆM] Dữ liệu thay đổi giữa hai request ảnh hưởng trang offset thế nào?
- * Bắt đầu: chạy b06_insertBetweenRequests với ids 1..4 và insert (5,t15), ghi OBSERVATION Q4.
+ * Q4 [DỰ ĐOÁN + THÍ NGHIỆM] Dữ liệu thay đổi giữa hai request ảnh hưởng trang offset thế nào?
+ * Bắt đầu: điền {@code Q4_OFFSET_PAGE_1_AFTER_INSERT_IDS} và {@code Q4_KEYSET_AFTER_INSERT_IDS},
+ * chạy {@code b06_insertBetweenRequests} với ids 1..4 và insert (5,t15), ghi OBSERVATION Q4.
  * Hoàn thành khi ghi chính xác cả hai trang tiếp và giới hạn của cursor giữa requests.
  * <p>
  * Q5 [TỰ TRẢ LỜI] Rủi ro của phân trang kết hợp fetch collection là gì?
@@ -32,7 +36,22 @@ import javax.sql.DataSource;
 public class Ex01_OrderPage {
     public record OrderRow(long id, Instant createdAt, String status) {}
 
-    /** page >= 0; size 1..100; checked long offset, không tràn int khi page rất lớn. */
+    // Q2 — Customer 1 có (1, T10), (2, T10), (3, T10), (4, T20); sau cursor (T10, id=2) với size=2 trả các id nào?
+    static final List<Long> Q2_KEYSET_AFTER_TIE_IDS = List.of(3L, 4L); // SOLUTION-VALUE
+
+    // Q4 — Dữ liệu [(1,t10), (2,t20), (3,t30), (4,t40)], đọc trang 0 (size=2 -> [1,2]) rồi chèn (5,t15):
+    // offsetPage(..., page=1, size=2) và after(..., t20, 2L, 2) trả các id nào?
+    static final List<Long> Q4_OFFSET_PAGE_1_AFTER_INSERT_IDS = List.of(2L, 3L); // SOLUTION-VALUE
+    static final List<Long> Q4_KEYSET_AFTER_INSERT_IDS = List.of(3L, 4L); // SOLUTION-VALUE
+
+    /**
+     * Đọc một trang đơn hàng của {@code customerId} bằng {@code OFFSET/LIMIT}, thứ tự {@code ORDER BY created_at ASC, id ASC}.
+     * <ul>
+     *   <li>{@code ds != null}, {@code customerId > 0}, {@code page >= 0}, {@code size} trong {@code 1..100}; vi phạm ném {@link IllegalArgumentException}.</li>
+     *   <li>Tính offset bằng {@code Math.multiplyExact((long) page, size)} tránh tràn {@code int}; vượt quá số hàng trả {@code List.of()}.</li>
+     *   <li>Trả về {@code List<OrderRow>} bất biến ({@code List.copyOf}); ném {@link IllegalStateException} bọc {@link SQLException} khi lỗi DB.</li>
+     * </ul>
+     */
     static List<OrderRow> offsetPage(DataSource ds, long customerId, int page, int size) {
         // SOLUTION-BEGIN throw B6
         validate(ds, customerId, size);
@@ -40,7 +59,7 @@ public class Ex01_OrderPage {
         long offset = Math.multiplyExact((long) page, size);
         String sql = """
                 SELECT id, created_at, status FROM orders
-                WHERE customer_id = ? ORDER BY created_at, id LIMIT ? OFFSET ?
+                WHERE customer_id = ? ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?
                 """;
         try (var c = ds.getConnection(); var s = c.prepareStatement(sql)) {
             s.setLong(1, customerId);
@@ -54,7 +73,14 @@ public class Ex01_OrderPage {
         // SOLUTION-END
     }
 
-    /** Cursor time không null, customer/id dương; tuple strict greater; mỗi request đọc trạng thái DB hiện tại. */
+    /**
+     * Đọc trang tiếp theo của {@code customerId} bằng keyset {@code (created_at, id) > (?, ?)}, thứ tự {@code ORDER BY created_at ASC, id ASC}.
+     * <ul>
+     *   <li>{@code ds != null}, {@code customerId > 0}, {@code createdAt != null}, {@code id > 0}, {@code size} trong {@code 1..100}; vi phạm ném {@link IllegalArgumentException}.</li>
+     *   <li>Mỗi request đọc trạng thái DB hiện tại (không phải global snapshot); vượt quá cuối danh sách trả {@code List.of()}.</li>
+     *   <li>Trả về {@code List<OrderRow>} bất biến ({@code List.copyOf}); ném {@link IllegalStateException} bọc {@link SQLException} khi lỗi DB.</li>
+     * </ul>
+     */
     static List<OrderRow> after(DataSource ds, long customerId, Instant createdAt, long id, int size) {
         // SOLUTION-BEGIN throw B6
         validate(ds, customerId, size);
@@ -62,7 +88,7 @@ public class Ex01_OrderPage {
         String sql = """
                 SELECT id, created_at, status FROM orders
                 WHERE customer_id = ? AND (created_at, id) > (?, ?)
-                ORDER BY created_at, id LIMIT ?
+                ORDER BY created_at ASC, id ASC LIMIT ?
                 """;
         try (var c = ds.getConnection(); var s = c.prepareStatement(sql)) {
             s.setLong(1, customerId);
@@ -105,7 +131,7 @@ public class Ex01_OrderPage {
 /* ANSWER Q2:
  * SOLUTION-BEGIN
  * Giữ created_at và id của hàng cuối, cùng chiều sort và phạm vi customer/filter của truy vấn.
- * Trang sau dùng tuple strict greater; cursor không phải snapshot toàn bộ dữ liệu.
+ * Trang sau dùng tuple strict greater (created_at, id) > (?, ?); nên trùng timestamp vẫn tiếp tục đúng theo id.
  * SOLUTION-END
  */
 
@@ -120,7 +146,7 @@ public class Ex01_OrderPage {
  * Trang đầu / insert / trang offset tiếp / trang keyset tiếp: ____________________
  * Phạm vi ổn định và thay đổi vẫn nhìn thấy sau cursor: ____________________
  * SOLUTION-BEGIN
- * Với 1:t10,2:t20,3:t30,4:t40, trang đầu size 2 là [1,2]; insert 5:t15 làm offset page 1 thành [2,3].
+ * Với 1:t10,2:t20,3:t30,4:t40, trang đầu size 2 là [1,2]; insert 5:t15 làm offset page 1 thành [2,3] (lặp order 2).
  * after(t20,2) trả [3,4], tránh insert trước cursor nhưng vẫn thấy insert sau cursor; không global snapshot.
  * SOLUTION-END
  */

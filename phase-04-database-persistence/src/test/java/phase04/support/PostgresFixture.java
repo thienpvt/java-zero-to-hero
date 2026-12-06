@@ -8,15 +8,32 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
 public final class PostgresFixture implements AutoCloseable {
+    private static PostgresFixture sharedInstance;
+
     private final PostgreSQLContainer pg;
     private final PGSimpleDataSource ds;
+    private final boolean ownsContainer;
 
-    private PostgresFixture(PostgreSQLContainer pg, PGSimpleDataSource ds) {
+    private PostgresFixture(PostgreSQLContainer pg, PGSimpleDataSource ds, boolean ownsContainer) {
         this.pg = pg;
         this.ds = ds;
+        this.ownsContainer = ownsContainer;
     }
 
     public static PostgresFixture start() {
+        return createContainer(true);
+    }
+
+    public static synchronized PostgresFixture shared() {
+        if (sharedInstance == null) {
+            PostgresFixture started = createContainer(false);
+            Runtime.getRuntime().addShutdownHook(new Thread(started.pg::stop));
+            sharedInstance = started;
+        }
+        return sharedInstance;
+    }
+
+    private static PostgresFixture createContainer(boolean ownsContainer) {
         PostgreSQLContainer pg = new PostgreSQLContainer("postgres:18.0")
                 .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(120)));
         try {
@@ -25,7 +42,7 @@ public final class PostgresFixture implements AutoCloseable {
             ds.setURL(pg.getJdbcUrl());
             ds.setUser(pg.getUsername());
             ds.setPassword(pg.getPassword());
-            return new PostgresFixture(pg, ds);
+            return new PostgresFixture(pg, ds, ownsContainer);
         } catch (RuntimeException | Error failure) {
             try {
                 pg.stop();
@@ -54,6 +71,8 @@ public final class PostgresFixture implements AutoCloseable {
 
     @Override
     public void close() {
-        pg.stop();
+        if (ownsContainer) {
+            pg.stop();
+        }
     }
 }

@@ -1,5 +1,8 @@
 package phase04.d06_pagination;
 
+import static org.junit.jupiter.api.Assertions.*;
+import static phase04.support.Predictions.assertPrediction;
+
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
@@ -7,9 +10,9 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import phase04.support.PostgresFixture;
-import static org.junit.jupiter.api.Assertions.*;
 
 @Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_OrderPageTest {
     // Fixed independent bootstrap; neither paging SQL nor B1 learner migrations.
     private static final String SCHEMA = """
@@ -32,11 +35,68 @@ class Ex01_OrderPageTest {
               (99,2,'NEW','2026-01-01 00:00:15+00');
             """;
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant T10 = Instant.parse("2026-01-01T00:00:10Z");
     private static final Instant T20 = Instant.parse("2026-01-01T00:00:20Z");
     private static PostgresFixture fixture;
-    @BeforeAll static void start() { fixture = PostgresFixture.start(); }
-    @AfterAll static void stop() { if (fixture != null) fixture.close(); }
+
+    @BeforeAll static void start() { fixture = PostgresFixture.shared(); }
     @BeforeEach void reset() throws SQLException { fixture.reset(SCHEMA, SEED); }
+
+    @Test @DisplayName("B6 — trang cuối, khách chưa có đơn và khách thiếu đều trả list rỗng")
+    void b06_emptyPagesAndMissingCustomers() {
+        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 1, 2)));
+        assertEquals(List.of(), Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 2, 2));
+        assertEquals(List.of(), Ex01_OrderPage.after(fixture.dataSource(), 1L, Instant.parse("2026-01-01T00:00:40Z"), 4L, 2));
+        for (long customer : new long[]{3L, 999L}) {
+            assertEquals(List.of(), Ex01_OrderPage.offsetPage(fixture.dataSource(), customer, 0, 2));
+            assertEquals(List.of(), Ex01_OrderPage.after(fixture.dataSource(), customer, T0, 1L, 2));
+        }
+    }
+
+    @Test @DisplayName("B6/Q4 — dự đoán & thí nghiệm: insert trước cursor lặp offset nhưng không lặp keyset")
+    void b06_insertBetweenRequests() throws SQLException {
+        assertEquals(List.of(1L, 2L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2)));
+        var first = Ex01_OrderPage.after(fixture.dataSource(), 1L, T0, 1L, 2);
+        assertEquals(List.of(1L, 2L), ids(first));
+        var cursor = first.getLast();
+        assertEquals(T20, cursor.createdAt());
+        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES(5,1,'NEW','2026-01-01 00:00:15+00')");
+        var offsetNext = ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 1, 2));
+        var cursorNext = ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, cursor.createdAt(), cursor.id(), 2));
+        assertPrediction("Q4_OFFSET_PAGE_1_AFTER_INSERT_IDS", offsetNext,
+                Ex01_OrderPage.Q4_OFFSET_PAGE_1_AFTER_INSERT_IDS,
+                "Sau khi chèn (5, t15) vào đầu tập kết quả, thứ tự trở thành [1, 5, 2, 3, 4], nên OFFSET 2 LIMIT 2 bị trượt lại order 2.");
+        assertPrediction("Q4_KEYSET_AFTER_INSERT_IDS", cursorNext,
+                Ex01_OrderPage.Q4_KEYSET_AFTER_INSERT_IDS,
+                "Keyset tìm (created_at, id) > (t20, 2) nên bỏ qua các hàng mới chèn trước t20 và trả đúng [3, 4].");
+        assertEquals(List.of(2L, 3L), offsetNext);
+        assertEquals(List.of(3L, 4L), cursorNext);
+        System.out.println("B6/Q4 initial=[1,2]; insert=(5,t15); offset page1=" + offsetNext
+                + "; after(t20,2)=" + cursorNext + "; keyset không phải global snapshot.");
+    }
+
+    @Test @DisplayName("B6 — SQL lỗi giữ SQLException gốc, không giả thành trang rỗng")
+    void b06_preservesSqlErrors() throws SQLException {
+        assertEquals(List.of(1L, 2L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2)));
+        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2)));
+        execute("DROP TABLE orders CASCADE");
+        var offsetError = assertThrows(IllegalStateException.class, () -> Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2));
+        var cursorError = assertThrows(IllegalStateException.class, () -> Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2));
+        assertEquals("42P01", assertInstanceOf(SQLException.class, offsetError.getCause()).getSQLState());
+        assertEquals("42P01", assertInstanceOf(SQLException.class, cursorError.getCause()).getSQLState());
+    }
+
+    @Test @DisplayName("B6 — keyset strict tuple, timestamp microsecond và không có global snapshot")
+    void b06_strictTupleAndLaterInsert() throws SQLException {
+        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES"
+                + "(5,1,'NEW','2026-01-01 00:00:20+00'),(6,1,'NEW','2026-01-01 00:00:20.000001+00')");
+        assertEquals(List.of(5L, 6L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2)));
+        var last = Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 5L, 1).getFirst();
+        assertEquals(T20.plusNanos(1000), last.createdAt());
+        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, last.createdAt(), 6L, 2)));
+        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES(7,1,'NEW','2026-01-01 00:00:25+00')");
+        assertEquals(List.of(7L, 3L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, last.createdAt(), 6L, 2)));
+    }
 
     @Test @DisplayName("B6 — page zero-based, tie timestamp ổn định và customer scope")
     void b06_usesStableZeroBasedPages() throws SQLException {
@@ -53,34 +113,6 @@ class Ex01_OrderPageTest {
         var cursorRows = Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 1L, 2);
         assertEquals(List.of(2L, 3L), ids(cursorRows));
         assertThrows(UnsupportedOperationException.class, cursorRows::clear);
-    }
-
-    @Test @DisplayName("B6/Q4 — insert trước cursor lặp offset nhưng không lặp keyset")
-    void b06_insertBetweenRequests() throws SQLException {
-        assertEquals(List.of(1L, 2L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2)));
-        var first = Ex01_OrderPage.after(fixture.dataSource(), 1L, T0, 1L, 2);
-        assertEquals(List.of(1L, 2L), ids(first));
-        var cursor = first.getLast();
-        assertEquals(T20, cursor.createdAt());
-        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES(5,1,'NEW','2026-01-01 00:00:15+00')");
-        var offsetNext = ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 1, 2));
-        var cursorNext = ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, cursor.createdAt(), cursor.id(), 2));
-        assertEquals(List.of(2L, 3L), offsetNext);
-        assertEquals(List.of(3L, 4L), cursorNext);
-        System.out.println("B6/Q4 initial=[1,2]; insert=(5,t15); offset page1=" + offsetNext
-                + "; after(t20,2)=" + cursorNext + "; keyset không phải global snapshot.");
-    }
-
-    @Test @DisplayName("B6 — keyset strict tuple, timestamp microsecond và không có global snapshot")
-    void b06_strictTupleAndLaterInsert() throws SQLException {
-        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES"
-                + "(5,1,'NEW','2026-01-01 00:00:20+00'),(6,1,'NEW','2026-01-01 00:00:20.000001+00')");
-        assertEquals(List.of(5L, 6L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2)));
-        var last = Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 5L, 1).getFirst();
-        assertEquals(T20.plusNanos(1000), last.createdAt());
-        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, last.createdAt(), 6L, 2)));
-        execute("INSERT INTO orders(id,customer_id,status,created_at) VALUES(7,1,'NEW','2026-01-01 00:00:25+00')");
-        assertEquals(List.of(7L, 3L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, last.createdAt(), 6L, 2)));
     }
 
     @Test @DisplayName("B6 — size 1..100, page >=0 và offset tính bằng checked long")
@@ -109,26 +141,14 @@ class Ex01_OrderPageTest {
         }
     }
 
-    @Test @DisplayName("B6 — trang cuối, khách chưa có đơn và khách thiếu đều trả list rỗng")
-    void b06_emptyPagesAndMissingCustomers() {
-        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 1, 2)));
-        assertEquals(List.of(), Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 2, 2));
-        assertEquals(List.of(), Ex01_OrderPage.after(fixture.dataSource(), 1L, Instant.parse("2026-01-01T00:00:40Z"), 4L, 2));
-        for (long customer : new long[]{3L, 999L}) {
-            assertEquals(List.of(), Ex01_OrderPage.offsetPage(fixture.dataSource(), customer, 0, 2));
-            assertEquals(List.of(), Ex01_OrderPage.after(fixture.dataSource(), customer, T0, 1L, 2));
-        }
-    }
-
-    @Test @DisplayName("B6 — SQL lỗi giữ SQLException gốc, không giả thành trang rỗng")
-    void b06_preservesSqlErrors() throws SQLException {
-        assertEquals(List.of(1L, 2L), ids(Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2)));
-        assertEquals(List.of(3L, 4L), ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2)));
-        execute("DROP TABLE orders CASCADE");
-        var offsetError = assertThrows(IllegalStateException.class, () -> Ex01_OrderPage.offsetPage(fixture.dataSource(), 1L, 0, 2));
-        var cursorError = assertThrows(IllegalStateException.class, () -> Ex01_OrderPage.after(fixture.dataSource(), 1L, T20, 2L, 2));
-        assertEquals("42P01", assertInstanceOf(SQLException.class, offsetError.getCause()).getSQLState());
-        assertEquals("42P01", assertInstanceOf(SQLException.class, cursorError.getCause()).getSQLState());
+    @Test @DisplayName("Q2 — dự đoán & keyset với hai dòng trùng created_at (T10, id=2) và (T10, id=3)")
+    void q02_keysetTieBreakPrediction() throws SQLException {
+        execute("UPDATE orders SET created_at = '2026-01-01 00:00:10+00' WHERE id IN (2, 3)");
+        execute("UPDATE orders SET created_at = '2026-01-01 00:00:20+00' WHERE id = 4");
+        var actual = ids(Ex01_OrderPage.after(fixture.dataSource(), 1L, T10, 2L, 2));
+        assertPrediction("Q2_KEYSET_AFTER_TIE_IDS", actual, Ex01_OrderPage.Q2_KEYSET_AFTER_TIE_IDS,
+                "Row-value predicate (created_at, id) > (T10, 2) so sánh theo cặp: cùng T10 vẫn giữ id > 2 nên lấy (T10, 3) rồi tới (T20, 4).");
+        assertEquals(List.of(3L, 4L), actual);
     }
 
     private static List<Long> ids(List<Ex01_OrderPage.OrderRow> rows) { return rows.stream().map(Ex01_OrderPage.OrderRow::id).toList(); }
