@@ -1,108 +1,245 @@
 package phase03.d13_adapter;
 
+import java.math.BigDecimal;
+import java.util.Objects;
+
 /**
- * Adapter — Bài 1: bọc SDK nhà cung cấp
- * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 13 (Adapter Pattern), câu 1, 2, 3, 4, 5.
- * Cần làm trước: d12_builder.
- * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_ProviderAdaptersTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Adapter — Bài 1: bọc nhiều SDK không tương thích sau một cổng {@code PaymentGateway}.
+ *
+ * <p>Nguồn: {@code 03-clean-code-design-patterns.md}, mục 13 (Adapter Pattern), câu 1–5.
+ * Cần làm trước: {@code d12_builder}.
+ * Cách làm: làm lần lượt từng câu; chạy test trong {@code Ex01_ProviderAdaptersTest}
+ * bằng nút ▶ (Ctrl+Shift+F10).
+ *
+ * <p>─────────────────────────────────────────────────────────────────────
+ *
  * <p>
  * Q1 [DỰ ĐOÁN] Adapter giải quyết vấn đề gì?
- *   Bắt đầu   : điền Q1_ADAPTER_PROBLEM bằng một giá trị của {@code ProblemType}.
- *   Kiểm chứng: chạy q01_prediction. Ctrl+B trên {@code ProviderGateway} xem application gọi kiểu gì.
- *   Hoàn thành khi: q01_prediction xanh và ANSWER Q1 nêu chuyển interface hệ ngoài về interface mong muốn.
+ *   Bắt đầu   : so sánh hai SDK cho sẵn ({@code StripeSdk.createCharge(int, String)} và
+ *               {@code LegacyBankSdk.transferVnd(BigDecimal)}) với cổng ứng dụng
+ *               {@code PaymentGateway.charge(long)}; điền {@code Q1_ADAPTER_PROBLEM}.
+ *   Kiểm chứng: chạy {@code q01_prediction}.
+ *   Hoàn thành khi: test xanh và {@code ANSWER Q1} nêu rõ chuyển interface của hệ ngoài về
+ *               interface mà application mong muốn.
+ *
  * <p>
  * Q2 [DỰ ĐOÁN] Adapter khác Decorator thế nào?
- *   Bắt đầu   : điền Q2_ADAPTER_VS_DECORATOR bằng một giá trị của {@code Difference}.
- *   Kiểm chứng: chạy q02_prediction.
- *   Hoàn thành khi: q02_prediction xanh và ANSWER Q2 nêu adapter đổi interface, decorator giữ interface.
+ *   Bắt đầu   : đối chiếu {@code StripeAdapter} (đầu vào/đầu ra khác hoàn toàn {@code StripeSdk})
+ *               với Decorator (bọc và giữ nguyên cùng interface); điền {@code Q2_ADAPTER_VS_DECORATOR}.
+ *   Kiểm chứng: chạy {@code q02_prediction}.
+ *   Hoàn thành khi: test xanh và {@code ANSWER Q2} phân biệt đổi interface/kiểu trả về vs giữ nguyên.
+ *
  * <p>
- * Q3 [DỰ ĐOÁN] Vì sao wrap third-party SDK bằng adapter có lợi?
- *   Bắt đầu   : điền Q3_WRAP_SDK_BENEFIT.
- *   Kiểm chứng: chạy q03_prediction.
- *   Hoàn thành khi: q03_prediction xanh và ANSWER Q3 nêu chỗ duy nhất phải sửa khi SDK đổi.
+ * Q3 [DỰ ĐOÁN + CODE] Vì sao wrap third-party SDK bằng adapter có lợi?
+ *   Bắt đầu   : điền {@code Q3_WRAP_SDK_BENEFIT} (thay {@code null}).
+ *   Code      : cài đặt {@code StripeAdapter.charge(long)} và {@code LegacyBankAdapter.charge(long)}
+ *               theo đúng contract:
+ *               <ul>
+ *                 <li>Cả hai adapter: nếu {@code amountCents <= 0} → ném
+ *                     {@code IllegalArgumentException}.</li>
+ *                 <li>{@code StripeAdapter}: chuyển {@code amountCents} sang {@code int} bằng
+ *                     {@code Math.toIntExact(amountCents)} (tránh cắt bit âm thầm; nếu tràn
+ *                     {@code int} thì để {@code ArithmeticException} tự ném ra), gọi
+ *                     {@code sdk.createCharge(cents, "VND")}. Nếu {@code txId > 0} trả
+ *                     {@code new ChargeResult(true, "stripe:" + txId)}; ngược lại trả
+ *                     {@code new ChargeResult(false, "stripe:declined")}.</li>
+ *                 <li>{@code LegacyBankAdapter}: gọi
+ *                     {@code sdk.transferVnd(BigDecimal.valueOf(amountCents))}. Nếu phản hồi
+ *                     bắt đầu bằng {@code "OK:"} → trả
+ *                     {@code new ChargeResult(true, "bank:" + response.substring(3))}; nếu bắt đầu
+ *                     bằng {@code "ERR:"} → trả
+ *                     {@code new ChargeResult(false, "bank:err:" + response.substring(4))}; mọi
+ *                     phản hồi khác (hoặc {@code null}) → ném {@code IllegalStateException}.</li>
+ *               </ul>
+ *   Kiểm chứng: chạy {@code q03_*}.
+ *   Hoàn thành khi: mọi test {@code q03_*} xanh và {@code ANSWER Q3} nêu rõ gom phụ thuộc SDK
+ *               về một ranh giới duy nhất.
+ *
  * <p>
  * Q4 [DỰ ĐOÁN + CODE] Adapter giúp testing thế nào?
- *   Bắt đầu   : điền Q4_ADAPTER_HELPS_TESTING, rồi cài {@code StripeAdapter.charge}.
- *   Kiểm chứng: chạy q04_prediction và q04_adapterTranslatesCall.
- *   Hoàn thành khi: hai test xanh và ANSWER Q4 nêu test dùng fake theo interface của application.
+ *   Bắt đầu   : điền {@code Q4_ADAPTER_HELPS_TESTING} (thay {@code null}).
+ *   Code      : cài đặt {@code CheckoutClient.payOrder(long amountCents)}:
+ *               gọi {@code ChargeResult result = gateway.charge(amountCents)}; nếu
+ *               {@code result.approved()} trả {@code "PAID:" + result.reference()}, ngược lại trả
+ *               {@code "FAILED:" + result.reference()}.
+ *   Kiểm chứng: chạy {@code q04_*} (test {@code CheckoutClient} với cả hai adapter và một fake
+ *               {@code PaymentGateway} tất định).
+ *   Hoàn thành khi: mọi test {@code q04_*} xanh và {@code ANSWER Q4} giải thích test nghiệp vụ
+ *               chỉ cần fake {@code PaymentGateway} thay vì SDK thật hay mạng.
+ *
  * <p>
- * Q5 [TỰ TRẢ LỜI] Khi Stripe SDK đổi API, adapter giúp giới hạn blast radius ra sao?
- *   Bắt đầu   : viết khối ANSWER Q5.
- *   Hoàn thành khi: ANSWER Q5 nêu chỉ adapter và test của nó phải đổi.
+ * Q5 [DỰ ĐOÁN + TỰ TRẢ LỜI] Khi {@code StripeSdk} đổi API, adapter giúp giới hạn blast radius ra sao?
+ *   Bắt đầu   : giả sử {@code StripeSdk.createCharge} đổi chữ ký từ
+ *               {@code (int cents, String currency)} thành {@code (int cents, String currency, String idempotencyKey)};
+ *               điền {@code Q5_NON_ADAPTER_CALLERS_TO_CHANGE} (số lượng class nghiệp vụ như
+ *               {@code CheckoutClient} phải sửa).
+ *   Kiểm chứng: chạy {@code q05_prediction}.
+ *   Hoàn thành khi: test xanh và viết xong {@code ANSWER Q5}.
  */
 public class Ex01_ProviderAdapters {
 
-    /** Vấn đề Adapter giải quyết. */
+    /** Vấn đề cốt lõi Adapter Pattern giải quyết. */
     public enum ProblemType {
-        SLOWER_CALLS,
+        REDUCE_NETWORK_LATENCY,
         EXTERNAL_INTERFACE_DIFFERS_FROM_APP_INTERFACE,
-        MORE_CLASSES
+        ADD_NEW_METHODS_TO_FINAL_CLASSES
     }
 
-    /** Adapter khác Decorator ở đâu. */
+    /** Khác biệt giữa Adapter và Decorator. */
     public enum Difference {
-        SAME_THING,
+        SAME_PATTERN,
         ADAPTER_CHANGES_INTERFACE_DECORATOR_KEEPS_IT,
-        ADAPTER_IS_FASTER
+        DECORATOR_IS_ONLY_FOR_STREAMS
     }
 
-    public interface ProviderGateway {
-
-        String charge(long amountCents);
+    /** Kết quả chuẩn hóa mà application mong muốn nhận từ cổng thanh toán. */
+    public record ChargeResult(boolean approved, String reference) {
     }
 
-    /** Cho sẵn, không sửa. SDK giả có kiểu và cách gọi khác application. */
-    public static final class LegacyStripeSdk {
+    /** Port nội bộ của application. */
+    public interface PaymentGateway {
 
-        private int lastCharge;
-        private boolean ok = true;
+        ChargeResult charge(long amountCents);
+    }
 
-        public int makeCharge(int amountInCents, String currency) {
-            this.lastCharge = amountInCents;
-            return ok ? amountInCents : -1;
+    /**
+     * Cho sẵn, không sửa: SDK thứ nhất dùng kiểu {@code int}, nhận {@code currency} và trả
+     * {@code txId > 0} hoặc {@code -1} nếu bị từ chối.
+     */
+    public static final class StripeSdk {
+
+        private int nextTxId = 1_000;
+        private int lastCents;
+        private String lastCurrency;
+        private boolean approved = true;
+
+        public int createCharge(int cents, String currency) {
+            this.lastCents = cents;
+            this.lastCurrency = currency;
+            return approved ? ++nextTxId : -1;
         }
 
-        public boolean isOk() {
-            return ok;
+        public void setApproved(boolean approved) {
+            this.approved = approved;
         }
 
-        public void setOk(boolean ok) {
-            this.ok = ok;
+        public int lastCents() {
+            return lastCents;
         }
 
-        int lastCharge() {
-            return lastCharge;
+        public String lastCurrency() {
+            return lastCurrency;
+        }
+    }
+
+    /**
+     * Cho sẵn, không sửa: SDK thứ hai dùng {@code BigDecimal} và trả chuỗi định dạng
+     * {@code "OK:<ref>"} hoặc {@code "ERR:<code>"}.
+     */
+    public static final class LegacyBankSdk {
+
+        private BigDecimal lastAmountVnd;
+        private boolean healthy = true;
+
+        public String transferVnd(BigDecimal amountVnd) {
+            this.lastAmountVnd = amountVnd;
+            return healthy ? "OK:REF-" + amountVnd.toPlainString() : "ERR:503";
+        }
+
+        public void setHealthy(boolean healthy) {
+            this.healthy = healthy;
+        }
+
+        public BigDecimal lastAmountVnd() {
+            return lastAmountVnd;
         }
     }
 
     // Q1 — Adapter giải quyết vấn đề gì.
     static final ProblemType Q1_ADAPTER_PROBLEM = ProblemType.EXTERNAL_INTERFACE_DIFFERS_FROM_APP_INTERFACE; // SOLUTION-VALUE
-    // Q2 — Adapter khác Decorator ở đâu.
+
+    // Q2 — Adapter khác Decorator thế nào.
     static final Difference Q2_ADAPTER_VS_DECORATOR = Difference.ADAPTER_CHANGES_INTERFACE_DECORATOR_KEEPS_IT; // SOLUTION-VALUE
-    // Q3 — bọc SDK có lợi gì.
+
+    // Q3 — bọc third-party SDK bằng adapter có giúp cô lập khác biệt kiểu và format lỗi không.
     static final Boolean Q3_WRAP_SDK_BENEFIT = true; // SOLUTION-VALUE
 
-    // Q4 — adapter giúp testing.
+    // Q4 — Adapter giúp unit test nghiệp vụ dễ hơn bằng cách cho phép thay thế bằng fake port.
     static final Boolean Q4_ADAPTER_HELPS_TESTING = true; // SOLUTION-VALUE
 
-    /** Chuyển cách gọi của SDK sang contract của application. */
-    public static final class StripeAdapter implements ProviderGateway {
+    // Q5 — khi StripeSdk.createCharge đổi chữ ký, có bao nhiêu caller bên ngoài StripeAdapter (như CheckoutClient) phải sửa.
+    static final Integer Q5_NON_ADAPTER_CALLERS_TO_CHANGE = 0; // SOLUTION-VALUE
 
-        private final LegacyStripeSdk sdk;
+    /** Chuyển đổi lời gọi {@code PaymentGateway} sang {@code StripeSdk}. */
+    public static final class StripeAdapter implements PaymentGateway {
 
-        public StripeAdapter(LegacyStripeSdk sdk) {
-            this.sdk = sdk;
+        private final StripeSdk sdk;
+
+        public StripeAdapter(StripeSdk sdk) {
+            this.sdk = Objects.requireNonNull(sdk, "sdk");
         }
 
         @Override
-        public String charge(long amountCents) {
-            // SOLUTION-BEGIN throw Q4
-            int raw = sdk.makeCharge((int) amountCents, "vnd");
-            if (raw < 0 || !sdk.isOk()) {
-                throw new IllegalStateException("Stripe từ chối " + amountCents);
+        public ChargeResult charge(long amountCents) {
+            // SOLUTION-BEGIN throw Q3
+            if (amountCents <= 0) {
+                throw new IllegalArgumentException("amountCents phải > 0: " + amountCents);
             }
-            return "stripe:" + raw;
+            int cents = Math.toIntExact(amountCents);
+            int txId = sdk.createCharge(cents, "VND");
+            if (txId > 0) {
+                return new ChargeResult(true, "stripe:" + txId);
+            }
+            return new ChargeResult(false, "stripe:declined");
+            // SOLUTION-END
+        }
+    }
+
+    /** Chuyển đổi lời gọi {@code PaymentGateway} sang {@code LegacyBankSdk}. */
+    public static final class LegacyBankAdapter implements PaymentGateway {
+
+        private final LegacyBankSdk sdk;
+
+        public LegacyBankAdapter(LegacyBankSdk sdk) {
+            this.sdk = Objects.requireNonNull(sdk, "sdk");
+        }
+
+        @Override
+        public ChargeResult charge(long amountCents) {
+            // SOLUTION-BEGIN throw Q3
+            if (amountCents <= 0) {
+                throw new IllegalArgumentException("amountCents phải > 0: " + amountCents);
+            }
+            String response = sdk.transferVnd(BigDecimal.valueOf(amountCents));
+            if (response == null) {
+                throw new IllegalStateException("Phản hồi từ LegacyBankSdk bị null.");
+            }
+            if (response.startsWith("OK:")) {
+                return new ChargeResult(true, "bank:" + response.substring(3));
+            }
+            if (response.startsWith("ERR:")) {
+                return new ChargeResult(false, "bank:err:" + response.substring(4));
+            }
+            throw new IllegalStateException("Phản hồi không hợp lệ từ LegacyBankSdk: " + response);
+            // SOLUTION-END
+        }
+    }
+
+    /** Nghiệp vụ checkout chỉ phụ thuộc vào port {@code PaymentGateway}, không biết SDK nào. */
+    public static final class CheckoutClient {
+
+        private final PaymentGateway gateway;
+
+        public CheckoutClient(PaymentGateway gateway) {
+            this.gateway = Objects.requireNonNull(gateway, "gateway");
+        }
+
+        public String payOrder(long amountCents) {
+            // SOLUTION-BEGIN throw Q4
+            ChargeResult result = gateway.charge(amountCents);
+            return result.approved()
+                    ? "PAID:" + result.reference()
+                    : "FAILED:" + result.reference();
             // SOLUTION-END
         }
     }
@@ -110,40 +247,40 @@ public class Ex01_ProviderAdapters {
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Adapter chuyển interface của hệ ngoài thành interface mà application mong muốn.
- * Application chỉ biết ProviderGateway, không biết kiểu tham số hay cách báo lỗi của SDK.
- * Nhờ vậy đổi nhà cung cấp không lan vào nghiệp vụ.
+ * Adapter chuyển đổi interface không tương thích của hệ thống ngoài (StripeSdk dùng int + -1,
+ * LegacyBankSdk dùng BigDecimal + chuỗi "OK:/ERR:") thành interface đồng nhất PaymentGateway
+ * mà application định nghĩa. Nghiệp vụ chỉ làm việc với ChargeResult.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Adapter đổi interface: đầu vào và đầu ra khác của cái bị bọc.
- * Decorator giữ nguyên interface và chỉ thêm hành vi trước hoặc sau lời gọi.
- * Vì vậy decorator ghép chuỗi được, còn adapter thường là điểm cuối của chuỗi.
+ * Adapter thay đổi interface (từ createCharge/transferVnd sang charge(long) trả ChargeResult) để
+ * hai bên không khớp nối được với nhau. Decorator giữ nguyên hoàn toàn interface PaymentGateway
+ * và chỉ bổ sung hành vi trước/sau lời gọi tới đối tượng cùng interface.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Adapter là chỗ duy nhất biết SDK thật, nên khi SDK đổi API chỉ sửa ở đây.
- * Nghiệp vụ và test không phải đổi theo.
- * Nó cũng là chỗ để dịch kiểu lỗi của SDK sang lỗi có nghĩa của application.
+ * Bọc third-party SDK bằng adapter giữ kiểu dữ liệu thô, magic string ("OK:", "ERR:", -1) và
+ * quy đổi tràn số (Math.toIntExact) nằm gọn trong lớp adapter. Nghiệp vụ bên trong sạch sẽ và
+ * không bị import các class đặc thù của nhà cung cấp.
  * SOLUTION-END
  */
 
 /* ANSWER Q4:
  * SOLUTION-BEGIN
- * Test thay adapter bằng một implementation của ProviderGateway, không cần SDK.
- * Đường lỗi như bị từ chối dựng được bằng một adapter giả luôn ném.
- * Không cần mạng, không cần khoá API, và test không phụ thuộc nhà cung cấp.
+ * Vì CheckoutClient chỉ nhận interface PaymentGateway, unit test có thể truyền một fake
+ * lambda đơn giản (amount -> new ChargeResult(...)) để kiểm tra cả nhánh thành công lẫn từ chối
+ * mà không cần SDK thật, HTTP hay tài khoản sandbox.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Blast radius giới hạn ở StripeAdapter và test của nó.
- * Nếu SDK đổi tên method hoặc đổi kiểu tham số, chỉ thân adapter đổi.
- * Nghiệp vụ gọi ProviderGateway nên không biết gì về thay đổi đó.
+ * Blast radius được giới hạn tại đúng StripeAdapter và bộ test của StripeAdapter. CheckoutClient
+ * cùng mọi lớp nghiệp vụ dùng PaymentGateway không sửa một dòng nào vì hợp đồng PaymentGateway
+ * không đổi khi StripeSdk thay đổi signature nội bộ.
  * SOLUTION-END
  */

@@ -4,91 +4,187 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Clean Code — Bài 2: xử lý lỗi
+ * Clean Code — Bài 2: dịch lỗi ở boundary, giữ cause và đóng resource đúng vòng đời
  * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 19, câu 7, 8.
+ * Nguồn: 03-clean-code-design-patterns.md, mục 19 (Clean Code Fundamentals), câu 7–8.
  * Cần làm trước: Ex01_NamingAndFunctions.
- * Cách làm: chạy test trong Ex02_ErrorHandlingTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: chạy test trong Ex02_ErrorHandlingTest bằng nút ▶ cạnh tên test (Ctrl+Shift+F10).
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
- * Q7 [CODE] Exception nên được translate ở boundary nào?
- *   Bắt đầu   : cài {@code quote}. Bắt {@code RateUnavailableException} của provider và ném
- *               {@code QuoteFailedException} giữ nguyên cause. Không dùng exception cho luồng thường.
- *   Kiểm chứng: chạy q07_translatesAtBoundary và q07_preservesCause.
- *   Hoàn thành khi: hai test xanh và ANSWER Q7 nêu dịch lỗi một lần ở lớp biên.
+ * Q7 [CODE + TỰ TRẢ LỜI] Exception nên được translate ở boundary nào và đóng resource ra sao?
+ *   Bắt đầu   : đọc {@code RateStream}, {@code RateStreamFactory} và {@code RateUnavailableException};
+ *               cài đặt {@code RateClientAdapter.fetchRate(String currency)}.
+ *   Kiểm chứng: chạy các test {@code q07_*}.
+ *   Code      : {@code RateClientAdapter.fetchRate(currency)}:
+ *               <ul>
+ *                 <li>Ném {@code IllegalArgumentException} nếu {@code currency == null || currency.isBlank()}.</li>
+ *                 <li>Mở {@code RateStream} bằng {@code try-with-resources} ({@code factory.open()}) và gọi
+ *                     {@code stream.readRate(currency)} để đảm bảo {@code close()} luôn chạy kể cả khi
+ *                     {@code readRate} ném {@code IOException}.</li>
+ *                 <li>Bắt {@code IOException} (từ {@code open()} hoặc {@code readRate()}) và ném
+ *                     {@code RateUnavailableException(message, cause)} giữ nguyên {@code cause}.</li>
+ *               </ul>
+ *   Hoàn thành khi: mọi test {@code q07_*} xanh và viết xong khối {@code ANSWER Q7}.
  * <p>
  * Q8 [DỰ ĐOÁN + CODE] Catch {@code Exception} rồi log và tiếp tục có rủi ro gì?
- *   Bắt đầu   : điền Q8_CATCH_AND_CONTINUE, rồi cài {@code readFirstLine} để IOException thành
- *               {@code UncheckedIOException} chứa cause, không trả chuỗi rỗng.
- *   Kiểm chứng: chạy q08_prediction và q08_missingFileThrowsWithCause.
- *   Hoàn thành khi: hai test xanh và ANSWER Q8 nêu lỗi bị che làm trạng thái sai lan tiếp.
+ *   Bắt đầu   : đọc {@code SwallowingBatchCalculator.sumIgnoringErrors(List<String>)} bên dưới;
+ *               điền hằng số {@code Q8_SWALLOWED_BATCH_TOTAL} (thay {@code null}) cho kết quả sai
+ *               âm thầm khi đầu vào là {@code List.of("100", "BROKEN", "200")}.
+ *               Sau đó cài đặt {@code parseAmountsStrict(Path file)} fail-fast khi dữ liệu hỏng.
+ *   Kiểm chứng: chạy các test {@code q08_*}.
+ *   Code      : {@code parseAmountsStrict(Path file)}:
+ *               <ul>
+ *                 <li>Ném {@code IllegalArgumentException} nếu {@code file == null}.</li>
+ *                 <li>Đọc toàn bộ dòng từ {@code file}; nếu gặp {@code IOException}, ném
+ *                     {@code UncheckedIOException} giữ nguyên {@code cause}.</li>
+ *                 <li>Ném {@code IllegalArgumentException} nếu file không có dòng nào, hoặc có dòng
+ *                     trống ({@code line.isBlank()}), hoặc số parse ra bị âm ({@code < 0}).</li>
+ *                 <li>Nếu parse dòng (đã {@code strip()}) gặp {@code NumberFormatException}, ném
+ *                     {@code IllegalArgumentException(message, cause)} giữ nguyên {@code NumberFormatException}
+ *                     làm {@code getCause()}.</li>
+ *                 <li>Trả về {@code List<Long>} bất biến theo đúng thứ tự các dòng.</li>
+ *               </ul>
+ *   Hoàn thành khi: mọi test {@code q08_*} xanh và viết xong khối {@code ANSWER Q8}.
  */
 public class Ex02_ErrorHandling {
 
-    // Q7 — nơi dịch lỗi.
-    static final String Q7_TRANSLATE_BOUNDARY = "boundary"; // SOLUTION-VALUE
+    /** Luồng đọc tỉ giá từ hệ ngoài, cần đóng đúng vòng đời. */
+    public interface RateStream extends AutoCloseable {
 
-    // Q8 — catch Exception rồi tiếp tục có rủi ro gì.
-    static final Boolean Q8_CATCH_AND_CONTINUE = true; // SOLUTION-VALUE
+        long readRate(String currency) throws IOException;
 
-    /** Provider ngoài báo không lấy được tỉ giá. */
-    public static class RateUnavailableException extends RuntimeException {
-
-        public RateUnavailableException(String message) {
-            super(message);
-        }
+        @Override
+        void close() throws IOException;
     }
 
-    /** Lỗi của lớp biên, ngôn ngữ của ứng dụng. */
-    public static class QuoteFailedException extends RuntimeException {
+    /** Factory mở kết nối {@code RateStream} mới cho mỗi lần gọi. */
+    @FunctionalInterface
+    public interface RateStreamFactory {
 
-        public QuoteFailedException(String message, Throwable cause) {
+        RateStream open() throws IOException;
+    }
+
+    /** Lỗi mức ứng dụng được dịch ở lớp biên, luôn giữ nguyên nguyên nhân gốc ({@code getCause()}). */
+    public static class RateUnavailableException extends RuntimeException {
+
+        public RateUnavailableException(String message, Throwable cause) {
             super(message, cause);
         }
     }
 
-    /** Cổng lấy tỉ giá, có thể là hệ ngoài. */
-    public interface RateProvider {
+    /** Adapter lớp biên: đóng {@code RateStream} bằng try-with-resources và dịch {@code IOException}. */
+    public static final class RateClientAdapter {
 
-        long rate(String currency);
-    }
+        private final RateStreamFactory factory;
 
-    /** Dịch lỗi provider thành lỗi của ứng dụng, giữ nguyên nguyên nhân. */
-    public static long quote(RateProvider provider, String currency) {
-        // SOLUTION-BEGIN throw Q7
-        try {
-            return provider.rate(currency);
-        } catch (RateUnavailableException failure) {
-            throw new QuoteFailedException("Không lấy được tỉ giá cho " + currency, failure);
+        public RateClientAdapter(RateStreamFactory factory) {
+            if (factory == null) {
+                throw new IllegalArgumentException("RateStreamFactory không được null.");
+            }
+            this.factory = factory;
         }
-        // SOLUTION-END
+
+        public long fetchRate(String currency) {
+            // SOLUTION-BEGIN throw Q7
+            if (currency == null || currency.isBlank()) {
+                throw new IllegalArgumentException("Currency không được rỗng.");
+            }
+            try (RateStream stream = factory.open()) {
+                return stream.readRate(currency);
+            } catch (IOException cause) {
+                throw new RateUnavailableException("Failed to fetch rate for " + currency, cause);
+            }
+            // SOLUTION-END
+        }
     }
 
-    /** Đọc dòng đầu của file; lỗi I/O thành lỗi unchecked có nguyên nhân. */
-    public static String readFirstLine(Path path) {
+    /**
+     * Cho sẵn (phản ví dụ cho Q8): nuốt mọi {@code Exception} trong vòng lặp rồi chạy tiếp,
+     * làm tổng hóa đơn bị sai lệch âm thầm thay vì báo lỗi.
+     */
+    public static final class SwallowingBatchCalculator {
+
+        private SwallowingBatchCalculator() {
+        }
+
+        public static long sumIgnoringErrors(List<String> lines) {
+            long total = 0;
+            for (String line : lines) {
+                try {
+                    total += Long.parseLong(line.strip());
+                } catch (Exception ignored) {
+                    // Phản ví dụ: chỉ log hoặc bỏ qua rồi tiếp tục làm sai lệch dữ liệu
+                }
+            }
+            return total;
+        }
+    }
+
+    /**
+     * Đọc và parse danh sách số tiền từ file theo chế độ nghiêm ngặt (fail-fast).
+     *
+     * @throws IllegalArgumentException nếu {@code file == null}, file rỗng, có dòng trống,
+     *         giá trị âm, hoặc dòng không parse được thành {@code long} (giữ nguyên
+     *         {@code NumberFormatException} trong {@code getCause()})
+     * @throws UncheckedIOException nếu đọc file gặp {@code IOException} (giữ nguyên {@code cause})
+     */
+    public static List<Long> parseAmountsStrict(Path file) {
         // SOLUTION-BEGIN throw Q8
-        try {
-            return Files.readAllLines(path).getFirst();
-        } catch (IOException failure) {
-            throw new UncheckedIOException("Không đọc được " + path, failure);
+        if (file == null) {
+            throw new IllegalArgumentException("Path không được null.");
         }
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file);
+        } catch (IOException cause) {
+            throw new UncheckedIOException("Cannot read amounts file: " + file, cause);
+        }
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("File số tiền không được rỗng.");
+        }
+        List<Long> amounts = new ArrayList<>(lines.size());
+        for (String line : lines) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty()) {
+                throw new IllegalArgumentException("Không cho phép dòng trống trong file số tiền.");
+            }
+            long value;
+            try {
+                value = Long.parseLong(trimmed);
+            } catch (NumberFormatException cause) {
+                throw new IllegalArgumentException("Dòng số tiền không hợp lệ: " + trimmed, cause);
+            }
+            if (value < 0) {
+                throw new IllegalArgumentException("Số tiền không được âm: " + value);
+            }
+            amounts.add(value);
+        }
+        return List.copyOf(amounts);
         // SOLUTION-END
     }
+
+    // Q8 — SwallowingBatchCalculator.sumIgnoringErrors(List.of("100", "BROKEN", "200")) trả về bao nhiêu?
+    static final Long Q8_SWALLOWED_BATCH_TOTAL = 300L; // SOLUTION-VALUE
 }
 
 /* ANSWER Q7:
  * SOLUTION-BEGIN
- * Dịch lỗi ở lớp biên, nơi lỗi của hệ ngoài đi vào ứng dụng.
- * Sau đó toàn bộ code nghiệp vụ chỉ thấy kiểu lỗi của ứng dụng.
- * Dịch đúng một lần tránh mỗi tầng lại bọc thêm một lớp exception.
+ * Exception kỹ thuật (như IOException của HTTP/stream) phải được dịch một lần duy nhất tại lớp
+ * biên/adapter nơi hệ ngoài đi vào ứng dụng sang exception thuộc ngôn ngữ ứng dụng
+ * (RateUnavailableException), đồng thời giữ nguyên cause để debug stack trace gốc. Resource
+ * AutoCloseable phải được bọc trong try-with-resources để đóng chắc chắn ngay cả khi đọc lỗi.
  * SOLUTION-END
  */
 
 /* ANSWER Q8:
  * SOLUTION-BEGIN
- * Catch Exception rồi log và tiếp tục làm lỗi biến mất khỏi luồng điều khiển.
- * Code phía sau chạy với dữ liệu thiếu hoặc sai, và trạng thái sai lan sang bước khác.
- * Log không thay được việc dừng hoặc trả lỗi có kiểu cho người gọi.
+ * Catch Exception rồi chỉ log và chạy tiếp sẽ giấu mất sự cố khỏi caller, khiến luồng xử lý
+ * tiếp tục chạy trên dữ liệu thiếu/hỏng (như hóa đơn thiếu mất dòng "BROKEN" mà vẫn trả tổng 300).
+ * Lỗi dữ liệu phải fail-fast và giữ nguyên nguyên nhân (NumberFormatException / IOException).
  * SOLUTION-END
  */

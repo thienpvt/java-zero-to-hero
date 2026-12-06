@@ -14,13 +14,13 @@ import org.junit.jupiter.api.TestMethodOrder;
 class Ex01_InjectionStylesTest {
 
     private static final String HINT_Q1 =
-            "DI giải quyết việc object tự gọi new cho dependency của nó.";
+            "DI giải quyết việc object tự gọi new cho dependency của nó bên trong.";
+    private static final String HINT_Q2 =
+            "IoC là nguyên lý đảo quyền điều khiển; DI chỉ là một cách thực hiện IoC ở mức dependency.";
     private static final String HINT_Q3 =
-            "Constructor bắt dependency phải có ngay, nên object không tồn tại ở trạng thái thiếu dependency.";
+            "Setter injection cho phép object tồn tại khi clock còn null nên gọi render sớm sẽ ném NPE.";
     private static final String HINT_Q4 =
-            "Field private không có đường đặt từ ngoài khi tạo object, test phải reflection hoặc dựng container.";
-    private static final String HINT_Q6 =
-            "Container chỉ tự động hoá việc nối dependency; DI bằng tay vẫn là DI đầy đủ.";
+            "Không có container hay reflection, field private của FieldInjectedService vẫn là null.";
 
     @Test
     @DisplayName("Q1 dự đoán: DI giải quyết vấn đề gì")
@@ -31,51 +31,71 @@ class Ex01_InjectionStylesTest {
     }
 
     @Test
-    @DisplayName("Q3 dự đoán: vì sao ưu tiên constructor injection")
-    void q03_prediction() {
-        assertPrediction("Q3_CTOR_PREFERRED",
-                Ex01_InjectionStyles.Why.FAILS_FAST_AND_ALWAYS_COMPLETE,
-                Ex01_InjectionStyles.Q3_CTOR_PREFERRED, HINT_Q3);
+    @DisplayName("Q2 dự đoán: IoC rộng hơn DI")
+    void q02_prediction() {
+        assertPrediction("Q2_IOC_BROADER_THAN_DI", true,
+                Ex01_InjectionStyles.Q2_IOC_BROADER_THAN_DI, HINT_Q2);
     }
 
     @Test
-    @DisplayName("Q3: thiếu dependency thì tạo object đã thất bại")
-    void q03_ctorFailsFast() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new Ex01_InjectionStyles.ReportService(null));
+    @DisplayName("Q3 dự đoán: gọi SetterInjectedService trước khi setClock ném NPE")
+    void q03_setterBeforeSet_prediction() {
+        Ex01_InjectionStyles.SetterInjectedService setterService =
+                new Ex01_InjectionStyles.SetterInjectedService();
+        boolean threwNpe;
+        try {
+            setterService.render("bc");
+            threwNpe = false;
+        } catch (NullPointerException expected) {
+            threwNpe = true;
+        }
+        assertPrediction("Q3_SETTER_BEFORE_SET_THROWS_NPE", true,
+                Ex01_InjectionStyles.Q3_SETTER_BEFORE_SET_THROWS_NPE, HINT_Q3);
+        assertEquals(true, threwNpe);
     }
 
     @Test
-    @DisplayName("Q4 dự đoán: field injection khó test")
-    void q04_prediction() {
-        assertPrediction("Q4_FIELD_INJECTION_TEST_PAIN", true,
-                Ex01_InjectionStyles.Q4_FIELD_INJECTION_TEST_PAIN, HINT_Q4);
-    }
-
-    @Test
-    @DisplayName("Q6 dự đoán: DI container có bắt buộc")
-    void q06_prediction() {
-        assertPrediction("Q6_CONTAINER_REQUIRED", false,
-                Ex01_InjectionStyles.Q6_CONTAINER_REQUIRED, HINT_Q6);
-    }
-
-    @Test
-    @DisplayName("Q7: render dùng clock được đưa vào")
-    void q07_renderUsesInjectedClock() {
-        Ex01_InjectionStyles.ReportService service =
-                new Ex01_InjectionStyles.ReportService(new Ex01_InjectionStyles.FixedClock("2026-09-30"));
+    @DisplayName("Q3: ConstructorInjectedService fail-fast khi clock null và render đúng định dạng")
+    void q03_ctorFailsFastAndRenders() {
+        Ex01_InjectionStyles.ConstructorInjectedService service =
+                new Ex01_InjectionStyles.ConstructorInjectedService(
+                        new Ex01_InjectionStyles.FixedClock("2026-09-30"));
         assertEquals("doanh thu@2026-09-30", service.render("doanh thu"));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new Ex01_InjectionStyles.ConstructorInjectedService(null));
+        assertThrows(IllegalArgumentException.class, () -> service.render(" "));
     }
 
     @Test
-    @DisplayName("Q7: withClock trả service mới dùng clock mới")
-    void q07_withClockSwaps() {
-        Ex01_InjectionStyles.ReportService service =
-                new Ex01_InjectionStyles.ReportService(new Ex01_InjectionStyles.FixedClock("t1"));
-        Ex01_InjectionStyles.ReportService swapped =
-                service.withClock(new Ex01_InjectionStyles.FixedClock("t2"));
-        assertNotSame(service, swapped);
+    @DisplayName("Q3: withClock trả service mới dùng clock mới và giữ nguyên service cũ")
+    void q03_withClockSwapsWithoutMutatingOriginal() {
+        Ex01_InjectionStyles.ConstructorInjectedService original =
+                new Ex01_InjectionStyles.ConstructorInjectedService(
+                        new Ex01_InjectionStyles.FixedClock("t1"));
+        Ex01_InjectionStyles.ConstructorInjectedService swapped =
+                original.withClock(new Ex01_InjectionStyles.FixedClock("t2"));
+
+        assertNotSame(original, swapped);
         assertEquals("x@t2", swapped.render("x"));
-        assertEquals("x@t1", service.render("x"), "Service gốc phải giữ clock cũ.");
+        assertEquals("x@t1", original.render("x"), "Service gốc phải giữ nguyên clock cũ.");
+        assertThrows(IllegalArgumentException.class, () -> original.withClock(null));
+    }
+
+    @Test
+    @DisplayName("Q4 dự đoán: FieldInjectedService ném NPE khi tạo bằng Java thuần")
+    void q04_prediction() {
+        Ex01_InjectionStyles.FieldInjectedService fieldService =
+                new Ex01_InjectionStyles.FieldInjectedService();
+        boolean threwNpe;
+        try {
+            fieldService.render("bc");
+            threwNpe = false;
+        } catch (NullPointerException expected) {
+            threwNpe = true;
+        }
+        assertPrediction("Q4_FIELD_INJECTED_WITHOUT_CONTAINER_THROWS_NPE", true,
+                Ex01_InjectionStyles.Q4_FIELD_INJECTED_WITHOUT_CONTAINER_THROWS_NPE, HINT_Q4);
+        assertEquals(true, threwNpe);
     }
 }

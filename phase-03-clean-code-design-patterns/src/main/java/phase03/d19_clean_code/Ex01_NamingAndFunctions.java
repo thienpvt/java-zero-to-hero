@@ -3,148 +3,223 @@ package phase03.d19_clean_code;
 import java.util.List;
 
 /**
- * Clean Code — Bài 1: tên và hàm
+ * Clean Code — Bài 1: đặt tên rõ ý định, hàm gắn kết và loại bỏ tác dụng phụ ẩn
  * <p>
- * Nguồn: 03-clean-code-design-patterns.md, mục 19 (Clean Code Fundamentals), câu 1, 2, 3, 4, 5, 6.
+ * Nguồn: 03-clean-code-design-patterns.md, mục 19 (Clean Code Fundamentals), câu 1–6.
  * Cần làm trước: d12_builder.
- * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_NamingAndFunctionsTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: làm lần lượt từng câu; chạy test trong Ex01_NamingAndFunctionsTest
+ * bằng nút ▶ cạnh tên test (Ctrl+Shift+F10). Câu trước xanh mới sang câu sau.
+ *
+ * ─────────────────────────────────────────────────────────────────────
  * <p>
- * Q1 [DỰ ĐOÁN] Clean code có đồng nghĩa code ngắn không?
- *   Bắt đầu   : điền Q1_CLEAN_CODE_MEANS_SHORT.
- *   Kiểm chứng: chạy q01_prediction.
- *   Hoàn thành khi: q01_prediction xanh và ANSWER Q1 nêu đọc hiểu nhanh hơn là ít dòng.
+ * Q1 [DỰ ĐOÁN + TỰ TRẢ LỜI] Clean code có đồng nghĩa code ngắn không?
+ *   Bắt đầu   : điền hằng số {@code Q1_CLEAN_CODE_MEANS_SHORT} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q01_prediction}.
+ *   Hoàn thành khi: test {@code q01_prediction} xanh và viết xong khối {@code ANSWER Q1}.
  * <p>
- * Q2 [DỰ ĐOÁN] Một method 100 dòng có luôn sai không?
- *   Bắt đầu   : điền Q2_HUNDRED_LINE_METHOD bằng một giá trị của {@code Verdict}.
- *   Kiểm chứng: chạy q02_prediction.
- *   Hoàn thành khi: q02_prediction xanh và ANSWER Q2 nêu tiêu chí là số trách nhiệm, không phải số dòng.
+ * Q2 [DỰ ĐOÁN + TỰ TRẢ LỜI] Một method 100 dòng có luôn sai không?
+ *   Bắt đầu   : điền hằng số {@code Q2_HUNDRED_LINE_METHOD} bằng một giá trị của {@code Verdict}
+ *               (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q02_prediction}.
+ *   Hoàn thành khi: test {@code q02_prediction} xanh và viết xong khối {@code ANSWER Q2}.
  * <p>
- * Q3 [DỰ ĐOÁN] Khi nào duplicate code tốt hơn premature abstraction?
- *   Bắt đầu   : điền Q3_DUPLICATE_BETTER_THAN_PREMATURE.
- *   Kiểm chứng: chạy q03_prediction.
- *   Hoàn thành khi: q03_prediction xanh và ANSWER Q3 nêu hai đoạn giống nhau nhưng đổi vì lý do khác nhau.
+ * Q3 [DỰ ĐOÁN + TỰ TRẢ LỜI] Khi nào duplicate code tốt hơn premature abstraction?
+ *   Bắt đầu   : điền hằng số {@code Q3_DUPLICATE_BETTER_THAN_PREMATURE} (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q03_prediction}.
+ *   Hoàn thành khi: test {@code q03_prediction} xanh và viết xong khối {@code ANSWER Q3}.
  * <p>
- * Q4 [DỰ ĐOÁN] Comment nhiều có phải code tốt không?
- *   Bắt đầu   : điền Q4_MORE_COMMENTS bằng một giá trị của {@code Verdict}.
- *   Kiểm chứng: chạy q04_prediction.
- *   Hoàn thành khi: q04_prediction xanh và ANSWER Q4 nêu comment giải thích why, không lặp what.
+ * Q4 [DỰ ĐOÁN + TỰ TRẢ LỜI] Comment nhiều có phải code tốt không?
+ *   Bắt đầu   : điền hằng số {@code Q4_MORE_COMMENTS} bằng một giá trị của {@code Verdict}
+ *               (thay {@code null}).
+ *   Kiểm chứng: chạy {@code q04_prediction}.
+ *   Hoàn thành khi: test {@code q04_prediction} xanh và viết xong khối {@code ANSWER Q4}.
  * <p>
- * Q5 [DỰ ĐOÁN] Boolean parameter thường báo hiệu vấn đề thiết kế gì?
- *   Bắt đầu   : điền Q5_BOOLEAN_PARAMETER bằng một giá trị của {@code Signal}.
- *   Kiểm chứng: chạy q05_prediction.
- *   Hoàn thành khi: q05_prediction xanh và ANSWER Q5 nêu method đang làm hai việc.
+ * Q5 [DỰ ĐOÁN + TỰ TRẢ LỜI] Boolean parameter và side effect trong {@code LegacyOrderProcessor.proc}
+ *   báo hiệu vấn đề gì?
+ *   Bắt đầu   : đọc {@code LegacyOrderProcessor.proc(d, flag, sideEffectOut)} bên dưới; điền
+ *               {@code Q5_BOOLEAN_PARAMETER} (thay {@code null}) và dự đoán
+ *               {@code Q5_LEGACY_SIDE_EFFECT_COUNT} (số phần tử bị chèn ngầm vào
+ *               {@code sideEffectOut} sau 1 lần gọi {@code proc}).
+ *   Kiểm chứng: chạy {@code q05_prediction}.
+ *   Hoàn thành khi: test {@code q05_prediction} xanh và viết xong khối {@code ANSWER Q5}.
  * <p>
- * Q6 [CODE] Method tên {@code process()} cho biết vấn đề gì?
- *   Bắt đầu   : cài {@code describe} và {@code totalWithShipping} với tên nói rõ việc và đơn vị.
- *               Không đặt tên chung chung; {@code process} cho sẵn là ví dụ xấu, đừng sửa.
- *   Kiểm chứng: chạy q06_describeNamesUnit và q06_totalWithShipping.
- *   Hoàn thành khi: hai test xanh và ANSWER Q6 nêu tên không cho biết method trả gì.
+ * Q6 [CODE + TỰ TRẢ LỜI] Refactor {@code LegacyOrderProcessor.proc} thành các hàm thuần rõ nghĩa.
+ *   Bắt đầu   : cài đặt {@code calculateSubtotalCents(List<OrderLine>)} và
+ *               {@code calculateTotalWithShipping(List<OrderLine>, ShippingSpeed)} dùng kiểu
+ *               {@code OrderLine} và enum {@code ShippingSpeed} ({@code STANDARD} = 500 cents,
+ *               {@code EXPRESS} = 1500 cents) thay thế cho tham số boolean và không gây side effect.
+ *   Kiểm chứng: chạy các test {@code q06_*}.
+ *   Code      :
+ *               <ul>
+ *                 <li>{@code calculateSubtotalCents(lines)}: ném {@code IllegalArgumentException}
+ *                     nếu {@code lines == null || lines.isEmpty()}, hoặc có phần tử {@code null},
+ *                     {@code sku == null || sku.isBlank()}, {@code unitCents < 0}, hoặc {@code qty <= 0};
+ *                     ngược lại trả về tổng {@code unitCents * qty} (không sửa bất kỳ list nào).</li>
+ *                 <li>{@code calculateTotalWithShipping(lines, speed)}: ném
+ *                     {@code IllegalArgumentException} nếu {@code speed == null} hoặc {@code lines}
+ *                     không hợp lệ; ngược lại trả về {@code calculateSubtotalCents(lines) + speed.feeCents()}.</li>
+ *               </ul>
+ *   Hoàn thành khi: mọi test {@code q06_*} xanh và viết xong khối {@code ANSWER Q6}.
  */
 public class Ex01_NamingAndFunctions {
 
-    /** Method 100 dòng có luôn sai không. */
+    /** Đánh giá chung cho phương thức dài hoặc nhiều comment. */
     public enum Verdict {
         ALWAYS_WRONG,
         DEPENDS_ON_RESPONSIBILITIES,
         NEVER_WRONG
     }
 
-    /** Boolean parameter báo hiệu gì. */
+    /** Vấn đề thiết kế khi dùng tham số boolean. */
     public enum Signal {
         FASTER_RUNTIME,
         METHOD_DOES_TWO_THINGS,
         WEAK_TYPING
     }
 
-    public record LineItem(String sku, long unitCents, int qty) {
+    /** Tốc độ giao hàng rõ ràng thay cho tham số boolean {@code flag}. */
+    public enum ShippingSpeed {
+        STANDARD(500),
+        EXPRESS(1_500);
+
+        private final long feeCents;
+
+        ShippingSpeed(long feeCents) {
+            this.feeCents = feeCents;
+        }
+
+        public long feeCents() {
+            return feeCents;
+        }
     }
 
-    // Q1 — clean code có đồng nghĩa code ngắn.
+    /** Dòng hàng có tên trường và đơn vị rõ ràng thay cho {@code int[]}. */
+    public record OrderLine(String sku, long unitCents, int qty) {
+    }
+
+    /**
+     * Cho sẵn (phản ví dụ): tên mơ hồ ({@code proc}), tham số {@code int[]} không rõ nghĩa,
+     * boolean {@code flag} rẽ nhánh giao hàng, và tác dụng phụ ngầm sửa {@code sideEffectOut}.
+     */
+    public static final class LegacyOrderProcessor {
+
+        private LegacyOrderProcessor() {
+        }
+
+        public static long proc(List<int[]> d, boolean flag, List<String> sideEffectOut) {
+            long s = 0;
+            for (int[] r : d) {
+                s += (long) r[0] * r[1];
+            }
+            s += flag ? 1_500 : 500;
+            sideEffectOut.add("total=" + s);
+            return s;
+        }
+    }
+
+    /**
+     * Tính tổng tiền hàng (không gồm phí ship), đơn vị cent, không có tác dụng phụ.
+     *
+     * @throws IllegalArgumentException nếu {@code lines == null || lines.isEmpty()}, có dòng
+     *         {@code null}, {@code sku} rỗng, {@code unitCents < 0}, hoặc {@code qty <= 0}
+     */
+    public static long calculateSubtotalCents(List<OrderLine> lines) {
+        // SOLUTION-BEGIN throw Q6
+        if (lines == null || lines.isEmpty()) {
+            throw new IllegalArgumentException("Danh sách OrderLine không được rỗng.");
+        }
+        long subtotal = 0;
+        for (OrderLine line : lines) {
+            if (line == null || line.sku() == null || line.sku().isBlank()) {
+                throw new IllegalArgumentException("OrderLine và SKU không được rỗng.");
+            }
+            if (line.unitCents() < 0) {
+                throw new IllegalArgumentException("Đơn giá không được âm: " + line.sku());
+            }
+            if (line.qty() <= 0) {
+                throw new IllegalArgumentException("Số lượng phải dương: " + line.sku());
+            }
+            subtotal += line.unitCents() * line.qty();
+        }
+        return subtotal;
+        // SOLUTION-END
+    }
+
+    /**
+     * Tính tổng tiền hàng cộng phí vận chuyển theo {@code ShippingSpeed}, đơn vị cent.
+     *
+     * @throws IllegalArgumentException nếu {@code speed == null} hoặc {@code lines} không hợp lệ
+     */
+    public static long calculateTotalWithShipping(List<OrderLine> lines, ShippingSpeed speed) {
+        // SOLUTION-BEGIN throw Q6
+        if (speed == null) {
+            throw new IllegalArgumentException("ShippingSpeed không được null.");
+        }
+        return calculateSubtotalCents(lines) + speed.feeCents();
+        // SOLUTION-END
+    }
+
+    // Q1 — clean code có đồng nghĩa với ít dòng code?
     static final Boolean Q1_CLEAN_CODE_MEANS_SHORT = false; // SOLUTION-VALUE
 
-    // Q2 — method 100 dòng có luôn sai.
+    // Q2 — một method 100 dòng có luôn sai?
     static final Verdict Q2_HUNDRED_LINE_METHOD = Verdict.DEPENDS_ON_RESPONSIBILITIES; // SOLUTION-VALUE
 
-    // Q3 — duplicate tốt hơn premature abstraction khi nào.
+    // Q3 — duplicate code có thể tốt hơn premature abstraction khi hai chỗ đổi vì lý do khác nhau?
     static final Boolean Q3_DUPLICATE_BETTER_THAN_PREMATURE = true; // SOLUTION-VALUE
 
-    // Q4 — comment nhiều có phải tốt.
+    // Q4 — comment nhiều có luôn là code tốt?
     static final Verdict Q4_MORE_COMMENTS = Verdict.DEPENDS_ON_RESPONSIBILITIES; // SOLUTION-VALUE
 
-    // Q5 — boolean parameter báo hiệu gì.
+    // Q5 — boolean parameter thường báo hiệu vấn đề gì.
     static final Signal Q5_BOOLEAN_PARAMETER = Signal.METHOD_DOES_TWO_THINGS; // SOLUTION-VALUE
 
-    /** Cho sẵn, không sửa. Tên không cho biết method nhận gì và trả gì. */
-    static String process(LineItem item, int flag) {
-        return item.sku() + ":" + item.unitCents() * item.qty() + ":" + flag;
-    }
-
-    /** Trả chuỗi "{sku} x{qty} = {lineTotalCents} cents". */
-    static String describe(LineItem item) {
-        // SOLUTION-BEGIN throw Q6
-        return item.sku() + " x" + item.qty() + " = " + item.unitCents() * item.qty() + " cents";
-        // SOLUTION-END
-    }
-
-    /** Tổng tiền hàng cộng phí vận chuyển, đơn vị cent. */
-    static long totalWithShipping(List<LineItem> items, int shippingCents) {
-        // SOLUTION-BEGIN throw Q6
-        if (items == null || items.isEmpty()) {
-            throw new IllegalArgumentException("Danh sách mặt hàng không được rỗng.");
-        }
-        long total = shippingCents;
-        for (LineItem item : items) {
-            total += item.unitCents() * item.qty();
-        }
-        return total;
-        // SOLUTION-END
-    }
+    // Q5 — sau 1 lần gọi LegacyOrderProcessor.proc(...), sideEffectOut tăng thêm bao nhiêu phần tử?
+    static final Integer Q5_LEGACY_SIDE_EFFECT_COUNT = 1; // SOLUTION-VALUE
 }
 
 /* ANSWER Q1:
  * SOLUTION-BEGIN
- * Không. Clean code là đọc hiểu nhanh và sửa an toàn, không phải ít dòng.
- * Nén nhiều việc vào một dòng làm khó đọc và khó đặt breakpoint.
- * Một method dài nhưng một trách nhiệm có thể rõ hơn nhiều method vụn gọi nhau.
+ * Không. Clean code nghĩa là rõ ý định, dễ đọc và an toàn khi sửa — không phải nén mọi thứ
+ * vào thật ít dòng. Code ngắn quá mức thường gây khó hiểu và khó debug hơn code tách bước rõ.
  * SOLUTION-END
  */
 
 /* ANSWER Q2:
  * SOLUTION-BEGIN
- * Không luôn sai. Thước đo là số trách nhiệm và số nhánh, không phải số dòng.
- * Một bảng tra dài hoặc một switch ổn định có thể vẫn rõ ràng.
- * Method dài mà trộn validate, tính toán và lưu trữ thì nên tách theo trách nhiệm.
+ * Không luôn sai. Tiêu chí đánh giá là số trách nhiệm và độ phức tạp nhánh, không phải số dòng
+ * đếm cơ học. Một bảng ánh xạ hoặc một hàm cấu hình tuần tự 100 dòng nhưng chỉ một trách nhiệm
+ * có thể dễ đọc hơn việc xé thành 15 hàm nhỏ nhảy qua lại.
  * SOLUTION-END
  */
 
 /* ANSWER Q3:
  * SOLUTION-BEGIN
- * Khi hai đoạn chỉ tình cờ giống nhau, còn lý do thay đổi khác nhau.
- * Gộp chúng tạo một abstraction phải chiều cả hai, và thay đổi một bên sẽ phá bên kia.
- * Chờ đến lần thay đổi thứ hai thực sự để biết chúng có cùng lý do hay không.
+ * Khi hai đoạn code chỉ giống nhau tình cờ ở hình thức nhưng thuộc về hai nghiệp vụ có lý do
+ * thay đổi khác nhau. Gộp sớm tạo ra abstraction sai, làm lần sửa một bên kéo vỡ bên kia.
  * SOLUTION-END
  */
 
 /* ANSWER Q4:
  * SOLUTION-BEGIN
- * Không. Comment lặp lại điều code đã nói làm nhiễu và dễ lạc hậu khi code đổi.
- * Comment còn giá trị khi giải thích vì sao, ví dụ ràng buộc bên ngoài hoặc quyết định đánh đổi.
- * Nếu cần comment để hiểu code làm gì, tên và cấu trúc nên được sửa trước.
+ * Không. Comment lặp lại những gì code đã viết ("tăng i thêm 1") chỉ gây nhiễu và nhanh chóng
+ * lỗi thời. Comment chỉ có giá trị khi giải thích "why": ràng buộc hệ ngoài, đánh đổi thiết kế
+ * hoặc lý do giữ một bất biến không hiển nhiên.
  * SOLUTION-END
  */
 
 /* ANSWER Q5:
  * SOLUTION-BEGIN
- * Boolean parameter thường nghĩa là method làm hai việc, thật hoặc giả.
- * Chỗ gọi `send(true)` không nói lên điều gì khi đọc.
- * Tách thành hai method có tên theo việc, hoặc dùng enum có nhãn rõ.
+ * Tham số boolean (flag) thường cho thấy hàm đang gộp hai nhánh hành vi khác nhau và khiến lời
+ * gọi proc(items, true, out) không tự nói lên ý nghĩa của true. Thay bằng enum có tên như
+ * ShippingSpeed.EXPRESS hoặc tách hàm riêng giúp lời gọi tự giải thích.
  * SOLUTION-END
  */
 
 /* ANSWER Q6:
  * SOLUTION-BEGIN
- * Tên chung chung như process không cho biết đầu vào, đầu ra, hay tác dụng phụ.
- * Người đọc phải mở thân method để biết nó làm gì, kể cả khi chỉ cần đọc lời gọi.
- * Tên nên nói việc và đơn vị, ví dụ totalWithShipping và describe.
+ * Tên chung chung như proc() không nói lên đầu vào, đơn vị tiền tệ, hay tác dụng phụ ngầm
+ * (ghi vào sideEffectOut). Đặt tên theo hành động và đơn vị như calculateSubtotalCents và
+ * calculateTotalWithShipping giúp người đọc hiểu ngay hợp đồng hàm mà không phải đọc thân hàm.
  * SOLUTION-END
  */

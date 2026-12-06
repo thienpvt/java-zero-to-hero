@@ -2,11 +2,13 @@ package phase03.d09_layers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static phase03.support.Predictions.assertPrediction;
 
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
@@ -16,18 +18,21 @@ import org.junit.jupiter.api.TestMethodOrder;
 class Ex01_DtoAndEntityTest {
 
     private static final String HINT_Q1 =
-            "Entity đi theo schema; đổi schema là đổi luôn API nếu expose trực tiếp.";
+            "Xem các field nhạy cảm trong OrderEntity không tồn tại ở OrderResponse.";
     private static final String HINT_Q2 =
-            "DTO là contract của API, tách khỏi mô hình lưu trữ.";
+            "DTO tách hợp đồng API ra khỏi mô hình lưu trữ để hai bên đổi độc lập.";
+    private static final String HINT_Q3 =
+            "Mapping thủ công minh bạch, kiểm soát tường minh và debug bằng breakpoint rất dễ.";
 
     private static final Ex01_DtoAndEntity.OrderEntity ENTITY =
-            new Ex01_DtoAndEntity.OrderEntity("o-1", 4_000, "ghi chú nội bộ");
+            new Ex01_DtoAndEntity.OrderEntity("o-1", "cust-7", 4_000, 2_500, "secret-audit-token");
 
     @Test
-    @DisplayName("Q1 dự đoán: expose entity trực tiếp có rủi ro gì")
+    @DisplayName("Q1 dự đoán: những field nội bộ nào sẽ lộ nếu expose OrderEntity trực tiếp")
     void q01_prediction() {
-        assertPrediction("Q1_EXPOSE_ENTITY", Ex01_DtoAndEntity.Risk.SCHEMA_CHANGE_BREAKS_API,
-                Ex01_DtoAndEntity.Q1_EXPOSE_ENTITY, HINT_Q1);
+        assertPrediction("Q1_LEAKED_INTERNAL_FIELDS",
+                Set.of("internalCostCents", "auditToken"),
+                Ex01_DtoAndEntity.Q1_LEAKED_INTERNAL_FIELDS, HINT_Q1);
     }
 
     @Test
@@ -39,26 +44,41 @@ class Ex01_DtoAndEntityTest {
     }
 
     @Test
-    @DisplayName("Q2: mapper che field nội bộ")
-    void q02_mapperHidesInternalField() {
-        Ex01_DtoAndEntity.OrderResponse response = Ex01_DtoAndEntity.OrderMapper.toResponse(ENTITY);
-        assertEquals("o-1", response.id());
-        assertEquals(4_000, response.totalCents());
-        assertFalse(Arrays.stream(Ex01_DtoAndEntity.OrderResponse.class.getRecordComponents())
-                        .map(RecordComponent::getName)
-                        .toList()
-                        .contains("internalNote"),
-                "OrderResponse không được có field internalNote.");
+    @DisplayName("Q2: OrderDtoMapper map đúng trường công khai và ẩn trường nội bộ")
+    void q02_mapperHidesInternalFields() {
+        Ex01_DtoAndEntity.OrderResponse response = Ex01_DtoAndEntity.OrderDtoMapper.toResponse(ENTITY);
+        assertEquals(new Ex01_DtoAndEntity.OrderResponse("o-1", "cust-7", 4_000), response);
+
+        List<String> componentNames = Arrays.stream(Ex01_DtoAndEntity.OrderResponse.class.getRecordComponents())
+                .map(RecordComponent::getName)
+                .toList();
+        assertEquals(List.of("id", "customerId", "subtotalCents"), componentNames);
+        assertFalse(componentNames.contains("internalCostCents"));
+        assertFalse(componentNames.contains("auditToken"));
+
+        List<Ex01_DtoAndEntity.OrderResponse> list =
+                Ex01_DtoAndEntity.OrderDtoMapper.toResponses(List.of(ENTITY));
+        assertEquals(List.of(response), list);
     }
 
     @Test
-    @DisplayName("Q6: response chỉ có field của contract")
-    void q06_responseHasOnlyContractFields() {
-        assertEquals(List.of("id", "totalCents"),
-                Arrays.stream(Ex01_DtoAndEntity.OrderResponse.class.getRecordComponents())
-                        .map(RecordComponent::getName).toList());
-        assertEquals(1, Ex01_DtoAndEntity.OrderMapper.toResponses(List.of(ENTITY)).size());
-        assertEquals(List.of("o-1"), Ex01_DtoAndEntity.OrderMapper.toResponses(List.of(ENTITY))
-                .stream().map(Ex01_DtoAndEntity.OrderResponse::id).toList());
+    @DisplayName("Q2: OrderDtoMapper từ chối entity hoặc danh sách null")
+    void q02_mapperRejectsNull() {
+        assertEquals("o-1", Ex01_DtoAndEntity.OrderDtoMapper.toResponse(ENTITY).id());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_DtoAndEntity.OrderDtoMapper.toResponse(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_DtoAndEntity.OrderDtoMapper.toResponses(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> Ex01_DtoAndEntity.OrderDtoMapper.toResponses(Arrays.asList(ENTITY, null)));
+    }
+
+    @Test
+    @DisplayName("Q3 dự đoán: thế mạnh của mapping thủ công")
+    void q03_prediction() {
+        assertPrediction("Q3_MANUAL_MAPPING_STRENGTH",
+                Ex01_DtoAndEntity.MappingStrength.EXPLICIT_CONTROL_AND_DEBUGGABILITY,
+                Ex01_DtoAndEntity.Q3_MANUAL_MAPPING_STRENGTH, HINT_Q3);
     }
 }
