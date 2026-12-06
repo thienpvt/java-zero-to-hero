@@ -7,7 +7,8 @@ import java.util.List;
  * <p>
  * Nguồn: 09-algorithms-system-design.md, mục 8 (Tree và Binary Search Tree), câu 1–5.
  * Cần làm trước: mục 4 (Two Pointers và Sliding Window), mục 6 (Stack, Queue và Deque).
- * Cách làm: trả lời từng câu, chạy test trong Ex01_TreeBstTest bằng nút ▶ (Ctrl+Shift+F10).
+ * Cách làm: trả lời từng câu, điền hằng số dự đoán, cài đặt phần code và chạy test trong
+ * {@code Ex01_TreeBstTest} bằng nút ▶ (Ctrl+Shift+F10).
  * <p>
  * Q1 [TỰ TRẢ LỜI] Inorder traversal của BST có đặc tính gì?
  *   Bắt đầu   : viết ANSWER Q1; theo thứ tự node trái, gốc, phải.
@@ -19,36 +20,69 @@ import java.util.List;
  *   Tra cứu   : chiều cao cây và chi phí tìm kiếm.
  *   Hoàn thành khi: ANSWER Q2 liên hệ chiều cao với thời gian thao tác.
  * <p>
- * Q3 [TỰ TRẢ LỜI] Cây lệch có chiều cao và chi phí tìm kiếm thế nào?
- *   Bắt đầu   : viết ANSWER Q3; so sánh cây cân bằng với một nhánh.
- *   Tra cứu   : số node trên đường từ root tới leaf.
- *   Hoàn thành khi: ANSWER Q3 nêu trường hợp chiều cao tuyến tính theo số node.
+ * Q3 [DỰ ĐOÁN] Cây lệch có chiều cao và chi phí tìm kiếm thế nào?
+ *   Bắt đầu   : chèn lần lượt {@code [1, 2, 3, 4, 5]} vào BST không tự cân bằng;
+ *               điền {@code Q3_SKEWED_BST_HEIGHT_EDGES} (chiều cao tính theo số cạnh từ root tới leaf)
+ *               và {@code Q3_SKEWED_BST_COMPARISONS_TO_FIND_5} (số node phải so sánh để tìm thấy {@code 5}),
+ *               cùng ANSWER Q3 ở cuối file.
+ *   Kiểm chứng: chạy {@code q03_skewedBstHeightAndComparisons}.
+ *   Hoàn thành khi: test q03 xanh và ANSWER Q3 nêu rõ chiều cao tuyến tính theo số node.
  * <p>
  * Q4 [TỰ TRẢ LỜI] Khi nào traversal iterative an toàn hơn recursive?
  *   Bắt đầu   : viết ANSWER Q4; xét chiều sâu không kiểm soát.
  *   Tra cứu   : call stack và explicit stack.
  *   Hoàn thành khi: ANSWER Q4 giải thích cách tránh giới hạn call stack.
  * <p>
- * Q5 [TỰ TRẢ LỜI] Heap có thỏa tính chất BST không?
- *   Bắt đầu   : viết ANSWER Q5; phân biệt thứ tự cha-con với thứ tự trái-phải.
- *   Tra cứu   : heap property và BST ordering.
- *   Hoàn thành khi: ANSWER Q5 phân biệt hai invariant và kiểu truy vấn mỗi cấu trúc hỗ trợ.
+ * Q5 [DỰ ĐOÁN] Heap có thỏa tính chất BST không?
+ *   Bắt đầu   : xét min-heap hợp lệ dạng mảng {@code [1, 3, 2]} (root {@code 1}, trái {@code 3}, phải {@code 2});
+ *               điền {@code Q5_MIN_HEAP_IS_VALID_BST} và viết ANSWER Q5 ở cuối file.
+ *   Kiểm chứng: chạy {@code q05_minHeapIsNotValidBst}.
+ *   Hoàn thành khi: test q05 xanh và ANSWER Q5 phân biệt heap property với BST ordering.
  * <p>
- * B1: Cài inorder iterative và xác nhận BST bằng giới hạn giá trị nghiêm ngặt.
+ * B1 [CODE] Cài {@code inorder} iterative và {@code isBst} iterative theo đầy đủ contract trong Javadoc.
  */
 class Ex01_TreeBst {
+
+    // Q3 — chèn tuần tự [1, 2, 3, 4, 5] vào BST không cân bằng (tạo chuỗi lệch phải 1 -> 2 -> 3 -> 4 -> 5).
+    static final Integer Q3_SKEWED_BST_HEIGHT_EDGES = null;
+    static final Integer Q3_SKEWED_BST_COMPARISONS_TO_FIND_5 = null;
+
+    // Q5 — min-heap hợp lệ [1, 3, 2] (root=1, left=3, right=2) có phải BST hợp lệ không?
+    static final Boolean Q5_MIN_HEAP_IS_VALID_BST = null;
+
     static final class Node {
         final int value;
         Node left;
         Node right;
 
-        Node(int value) { this.value = value; }
+        Node(int value) {
+            this.value = value;
+        }
     }
 
+    /**
+     * Duyệt inorder (trái-gốc-phải) theo cách iterative dùng explicit stack ({@code ArrayDeque}).
+     *
+     * @param root node gốc, có thể {@code null}
+     * @return {@code List<Integer>} bất biến chứa giá trị theo thứ tự inorder; trả về {@code List.of()}
+     *     nếu {@code root == null}; hỗ trợ cây sâu {@code >= 20_000} node mà không tràn stack
+     * @throws IllegalArgumentException nếu cấu trúc có cycle hoặc node được trỏ chung (DAG không phải tree)
+     */
     static List<Integer> inorder(Node root) {
         throw new UnsupportedOperationException("TODO B1");
     }
 
+    /**
+     * Kiểm tra cây nhị phân có phải BST nghiêm ngặt ({@code left < node.value < right}) theo cách iterative.
+     * <p>
+     * Dùng cận kiểu {@code long} ({@code Long.MIN_VALUE..Long.MAX_VALUE}) nên {@code Integer.MIN_VALUE}
+     * và {@code Integer.MAX_VALUE} vẫn hợp lệ ở root hoặc leaf. Hỗ trợ cây sâu {@code >= 20_000} node.
+     *
+     * @param root node gốc, có thể {@code null}
+     * @return {@code true} nếu {@code root == null} hoặc mọi node thỏa BST nghiêm ngặt (không trùng khóa)
+     *     và không có cycle/shared node; trả về {@code false} nếu vi phạm thứ tự, trùng giá trị,
+     *     có cycle hoặc node trỏ chung (không ném exception)
+     */
     static boolean isBst(Node root) {
         throw new UnsupportedOperationException("TODO B1");
     }

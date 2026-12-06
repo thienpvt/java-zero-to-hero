@@ -1,7 +1,9 @@
 package phase09.d18_database_scaling;
 
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.StringReader;
@@ -24,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import static phase09.d18_database_scaling.Ex01_DatabaseScaling.*;
 
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_DatabaseScalingTest {
     @TempDir Path temp;
     private static final Instant START = Instant.parse("2026-10-04T12:00:01Z");

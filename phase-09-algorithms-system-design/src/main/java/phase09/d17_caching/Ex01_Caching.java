@@ -1,26 +1,40 @@
 package phase09.d17_caching;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+
 /**
  * Caching.
  * <p>
  * Nguồn: 09-algorithms-system-design.md, mục 17 (Caching), câu 1–5.
  * Cần làm trước: phân biệt source of truth với dữ liệu dẫn xuất có thể stale.
- * Cách làm: trả lời Q1–Q5, chọn read endpoint cho B1 rồi chạy Ex01_CachingTest.
+ * Cách làm: trả lời Q1–Q5, điền dự đoán Q2/Q3 và cài {@link BoundedTtlCacheAside} cho B1;
+ * chạy {@code Ex01_CachingTest}.
+ * <p>
+ * Lưu ý: {@link BoundedTtlCacheAside} là mô hình đơn luồng tất định với đồng hồ giả lập
+ * ({@code LongSupplier}) để minh họa TTL, LRU eviction, invalidation và fail-open/fail-closed.
  * <p>
  * Q1 [TỰ TRẢ LỜI] TTL dài giảm tải nhưng tăng loại rủi ro nào?
  *   Bắt đầu: xét dữ liệu đổi ngay sau khi cache được nạp.
  *   Tra cứu: freshness contract, invalidation và dữ liệu stale.
  *   Hoàn thành khi: ANSWER Q1 nêu stale window và ảnh hưởng của nó với nghiệp vụ.
  * <p>
- * Q2 [TỰ TRẢ LỜI] Cache-aside có race condition nào khi cập nhật dữ liệu?
- *   Bắt đầu: xen kẽ DB update, cache read và invalidation.
+ * Q2 [DỰ ĐOÁN + TỰ TRẢ LỜI] Cache-aside có race condition nào khi cập nhật dữ liệu?
+ *   Bắt đầu: giả sử reader đọc DB cũ (A), writer cập nhật DB thành B rồi invalidate cache,
+ *            sau đó reader mới ghi giá trị A vào cache. Dữ liệu cache có thể bị stale không?
+ *            Điền {@code Q2_CACHE_ASIDE_STALE_WRITE_POSSIBLE} (thay {@code null}).
  *   Tra cứu: thứ tự ghi/xóa và request đang tải giá trị cũ.
- *   Hoàn thành khi: ANSWER Q2 mô tả cách cache cũ có thể được ghi lại sau invalidation.
+ *   Hoàn thành khi: test Q2 xanh và ANSWER Q2 mô tả cách cache cũ có thể được ghi lại sau invalidation.
  * <p>
- * Q3 [TỰ TRẢ LỜI] Cache miss đồng thời nhiều request có thể gây gì?
- *   Bắt đầu: cho nhiều request cùng miss một key.
+ * Q3 [DỰ ĐOÁN + TỰ TRẢ LỜI] Cache miss đồng thời nhiều request có thể gây gì?
+ *   Bắt đầu: khi 10 request cùng miss một hot key và dùng request coalescing (single-flight),
+ *            chỉ có mấy lượt gọi DB xảy ra? Điền {@code Q3_COALESCED_DB_LOADS_ON_10_CONCURRENT_MISSES} (thay {@code null}).
  *   Tra cứu: backend fan-in, hot key và request coalescing.
- *   Hoàn thành khi: ANSWER Q3 nêu stampede và biện pháp giới hạn tải.
+ *   Hoàn thành khi: test Q3 xanh và ANSWER Q3 nêu stampede và biện pháp giới hạn tải.
  * <p>
  * Q4 [TỰ TRẢ LỜI] Khi nào stale data không chấp nhận được?
  *   Bắt đầu: xác định invariant và hậu quả nếu đọc bản cũ.
@@ -32,9 +46,71 @@ package phase09.d17_caching;
  *   Tra cứu: nguồn dữ liệu, security boundary, backend capacity và stale contract.
  *   Hoàn thành khi: ANSWER Q5 chọn hành vi theo an toàn/capacity và chỉ ra trường hợp fallback không được phép.
  * <p>
- * B1: chọn read endpoint; ghi key, TTL, invalidation, freshness, outage và metric đo lợi ích.
+ * B1 [CODE]: cài {@link BoundedTtlCacheAside}:
+ *   <ul>
+ *     <li>Constructor {@code (int maxEntries, long ttlMillis, LongSupplier clockMillis)}:
+ *         validate {@code maxEntries > 0}, {@code ttlMillis > 0}, {@code clockMillis != null}.</li>
+ *     <li>{@code getOrLoad(key, dbLoader)}: hit nếu {@code now < expiresAtMillis} (cập nhật LRU order, tăng {@code hits});
+ *         miss hoặc hết hạn thì gọi {@code dbLoader} (tăng {@code misses} và {@code dbLoads}),
+ *         lưu với {@code expiresAtMillis = now + ttlMillis}, đẩy entry ít dùng nhất (LRU) nếu vượt {@code maxEntries}.
+ *         Từ chối {@code null} key/loader hoặc kết quả loader {@code null}.</li>
+ *     <li>{@code invalidate(key)}: xóa entry khỏi cache.</li>
+ *     <li>{@code getWhenCacheDown(key, failOpen, dbFallback)}:
+ *         nếu {@code failOpen == false}, ném {@code IllegalStateException} (ví dụ kiểm tra revoked token);
+ *         nếu {@code failOpen == true}, tăng {@code dbLoads} và gọi {@code dbFallback.get()}.</li>
+ *   </ul>
  */
 class Ex01_Caching {
+
+    static final Boolean Q2_CACHE_ASIDE_STALE_WRITE_POSSIBLE = null;
+    static final Integer Q3_COALESCED_DB_LOADS_ON_10_CONCURRENT_MISSES = null;
+
+    static final class BoundedTtlCacheAside<K, V> {
+
+        private record CacheEntry<V>(V value, long expiresAtMillis) {
+        }
+
+        private final int maxEntries;
+        private final long ttlMillis;
+        private final LongSupplier clockMillis;
+        private final Map<K, CacheEntry<V>> entries;
+        private long hits;
+        private long misses;
+        private long dbLoads;
+
+        BoundedTtlCacheAside(int maxEntries, long ttlMillis, LongSupplier clockMillis) {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        V getOrLoad(K key, Function<K, V> dbLoader) {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        void invalidate(K key) {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        V getWhenCacheDown(K key, boolean failOpen, Supplier<V> dbFallback) {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        long hits() {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        long misses() {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        long dbLoads() {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+
+        int size() {
+            throw new UnsupportedOperationException("TODO B1");
+        }
+    }
+
     static String cacheDecisionTemplate() {
         return "Read endpoint and source of truth:\nCache key:\nTTL and freshness contract:\n"
                 + "Invalidation and stampede:\nMemory/eviction bound:\n"

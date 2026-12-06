@@ -43,7 +43,7 @@ Q numbers reset locally in each topic; B1 assessments/capstones are not extra to
 | 19. Messaging, retry và failure handling | `d19_messaging_retry` | Q1–Q5 |
 | 20. Reliability, observability và security | `d20_reliability_observability_security` | Q1–Q5 |
 
-There are exactly 100 source questions: five per topic. Keep source wording, punctuation, code ticks and local numbering intact. Assessment deliverables `d21_dsa_assessment` and `d22_design_capstone` are B tasks only, not curriculum topics; prose answers and design diagrams receive human review, never keyword/string grading.
+There are exactly 100 source questions: five per topic (`Q1`–`Q5`), backed by deterministic `[DỰ ĐOÁN]` prediction constants (`phase09.support.Predictions`) and pure-Java 21 `[CODE]` exercises across both Track A (DSA `d01`–`d12`) and Track B (System Design simulations `d13`–`d20`, including `Ex02_ReplicationAndSharding` in `d18`). Assessment deliverables `d21_dsa_assessment` and `d22_design_capstone` use `Bn` step labels and also include runnable JUnit 5 verification (`23` test classes total across `d01`–`d22`); prose answers and design diagrams receive human review, never keyword/string grading.
 
 ## Solutions and skeleton
 
