@@ -103,10 +103,10 @@ function Assert-EffectivePom([string]$PomPath, [string]$OutputPath, [string]$Pro
     Assert-Phase09RejectsFrameworkDependency $project
   }
   if ($ProjectArtifact -eq 'phase-05-spring-boot') { Assert-Phase05Dependencies $project }
-  if ($ProjectArtifact -eq 'phase-04-database-persistence') {
+  if ($ProjectArtifact -in @('phase-04-database-persistence', 'phase-06-testing', 'phase-07-distributed-systems', 'phase-08-production-devops')) {
     $junit = $project.SelectSingleNode("*[local-name()='dependencies']/*[local-name()='dependency'][*[local-name()='groupId' and text()='org.junit.jupiter'] and *[local-name()='artifactId' and text()='junit-jupiter']]/*[local-name()='version']")
-    Assert-True 'phase04 inherits JUnit Jupiter' ([bool]$junit)
-    Assert-Equal 'phase04 JUnit Jupiter version' '5.11.4' $junit.InnerText
+    Assert-True "$ProjectArtifact inherits JUnit Jupiter" ([bool]$junit)
+    Assert-Equal "$ProjectArtifact JUnit Jupiter version" '5.11.4' $junit.InnerText
   }
   if ($ProjectArtifact -eq 'phase-05-spring-boot') {
     $parent = $project.SelectSingleNode("*[local-name()='parent']/*[local-name()='version']")
@@ -129,7 +129,7 @@ function Assert-EffectivePom([string]$PomPath, [string]$OutputPath, [string]$Pro
 
 Assert-EqualRejectsMismatch
 
-foreach ($module in @('phase-04-database-persistence', 'phase-05-spring-boot', 'phase-09-algorithms-system-design')) {
+foreach ($module in @('phase-04-database-persistence', 'phase-05-spring-boot', 'phase-06-testing', 'phase-07-distributed-systems', 'phase-08-production-devops', 'phase-09-algorithms-system-design')) {
   $modulePath = Join-Path $RepositoryRoot "$module/pom.xml"
   if (-not (Test-Path $modulePath)) { throw "Module POM not found: $modulePath" }
   $target = Join-Path $RepositoryRoot "$module/target"
@@ -148,4 +148,4 @@ $rootJUnit = $rootProject.SelectSingleNode("*[local-name()='dependencies']/*[loc
 Assert-True 'root declares JUnit Jupiter' ([bool]$rootJUnit)
 Assert-Equal 'root JUnit Jupiter version' '5.11.4' $rootJUnit.InnerText
 
-'Build isolation checks passed: root/phase04 JUnit 5.11.4; phase05 Boot 4.1.1 starter dependencies and test slices; phase05 Boot-managed JUnit 6.0.3 and PostgreSQL 42.7.13 runtime; phase09 only JUnit 5.11.4 test dependency.'
+'Build isolation checks passed: root/phase04/06/07/08 JUnit 5.11.4; phase05 Boot 4.1.1 starter dependencies and test slices; phase05 Boot-managed JUnit 6.0.3 and PostgreSQL 42.7.13 runtime; phase09 only JUnit 5.11.4 test dependency.'

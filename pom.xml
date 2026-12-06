@@ -18,6 +18,9 @@
     <module>phase-03-clean-code-design-patterns</module>
     <module>phase-04-database-persistence</module>
     <module>phase-05-spring-boot</module>
+    <module>phase-06-testing</module>
+    <module>phase-07-distributed-systems</module>
+    <module>phase-08-production-devops</module>
     <module>phase-09-algorithms-system-design</module>
   </modules>
 
