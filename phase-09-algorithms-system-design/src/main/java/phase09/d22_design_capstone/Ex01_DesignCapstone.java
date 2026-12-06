@@ -1,7 +1,11 @@
 package phase09.d22_design_capstone;
 
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+
 /**
- * System Design — Capstone
+ * System Design — Capstone.
  * <p>
  * Source prompt verbatim (09-algorithms-system-design.md):
  * <pre>
@@ -19,29 +23,114 @@ package phase09.d22_design_capstone;
  * - Kết quả thí nghiệm local: setup, dataset, concurrency, thay đổi duy nhất, throughput/p95/error rate/pool wait trước và sau; ghi rõ đây là phép đo cục bộ, không phải SLO production.
  * </pre>
  * <p>
- * Submit diagram/notes for previously built service; distributed-system reimplementation is not required.
- * Review this submission manually. No prose grader and no new backend.
+ * Lưu ý: {@link ArchitectureAudit} kiểm tra bất biến thiết kế tất định trên {@link SystemDesignSpec};
+ * số đo cục bộ mục 18 xem {@code phase09.d18_database_scaling.Ex01_DatabaseScaling} và
+ * {@code evidence/2026-10-05-pool-comparison/measurement.txt}.
  * <p>
- * Submission checklist:
- * <ul>
- *   <li>Requirement, SLO and load assumptions with units; separate estimates from measurements.</li>
- *   <li>API, data ownership, transaction boundary and order/inventory invariant.</li>
- *   <li>Reason for modular monolith or additions; explicit non-goals.</li>
- *   <li>Correct inventory under concurrent requests/instances; in-process Java lock is not distributed.</li>
- *   <li>At least three failure scenarios, timeout/retry/idempotency behavior and observable signals.</li>
- *   <li>Security boundary, sensitive data, retention and access control.</li>
- *   <li>Chosen trade-offs, rejected alternatives and evidence needed before architecture changes.</li>
- *   <li>Local experiment setup, fixed disposable dataset/concurrency, one justified change, throughput/p95/error rate/
- *       pool acquisition evidence before and after; state this is local measurement, not production SLO evidence.</li>
- * </ul>
+ * B1 [DỰ ĐOÁN] Trong kiến trúc chạy nhiều app instance, {@code synchronized} trong JVM có bảo vệ được
+ *   tồn kho (inventory) khỏi oversell không? Điền {@code B1_JAVA_SYNCHRONIZED_SAFE_MULTI_INSTANCE} (thay {@code null}).
  * <p>
- * Topic 18 harness reuses d18_database_scaling/Ex01_DatabaseScaling: bounded loopback HTTP GET and
- * four timestamped cumulative Hikari acquisition snapshots. See phase-09-algorithms-system-design/README.md
- * and evidence/2026-10-05-pool-comparison/measurement.txt for completed historical local evidence.
- * Missing token/app/CSV must fail explicitly, never report zero wait. Local result is not production SLO evidence.
- * Static examples, if any, are illustrative only and cannot be presented as measured evidence.
+ * B2 [CODE] Cài {@link SystemDesignSpec} validate các tham số thiết kế:
+ *   {@code instances > 0}, {@code poolPerInstance > 0}, {@code dbMaxConnections > 0},
+ *   {@code clientTimeoutMs > 0}, danh sách {@code sequentialDownstreamTimeoutsMs} không null
+ *   và mọi phần tử {@code > 0}, {@code inventoryProtection != null}.
+ * <p>
+ * B3 [CODE] Cài {@link ArchitectureAudit#audit(SystemDesignSpec)} trả về danh sách {@link DesignViolation}
+ *   theo thứ tự khai báo enum:
+ *   <ul>
+ *     <li>{@link DesignViolation#DB_POOL_OVERSUBSCRIBED}: khi {@code (long) instances * poolPerInstance > dbMaxConnections}.</li>
+ *     <li>{@link DesignViolation#TIMEOUT_BUDGET_EXCEEDED}: khi tổng {@code sequentialDownstreamTimeoutsMs > clientTimeoutMs} (dùng {@code Math.addExact}).</li>
+ *     <li>{@link DesignViolation#UNSAFE_MULTI_INSTANCE_INVENTORY_LOCK}: khi {@code instances > 1} và {@code inventoryProtection == IN_MEMORY_LOCK}.</li>
+ *     <li>{@link DesignViolation#STALE_INVENTORY_CACHE}: khi {@code cachesLiveStockWithoutInvalidation == true}.</li>
+ *     <li>{@link DesignViolation#HIGH_CARDINALITY_METRICS}: khi {@code usesUserIdInMetricLabels == true}.</li>
+ *   </ul>
+ * <p>
+ * B4 [THÍ NGHIỆM &amp; GHI CHÚ]: đối chiếu phần {@code MODEL B1..B4} ở cuối file với checklist 8 mục của
+ *   capstone (tách rõ giả định thiết kế với phép đo cục bộ trong {@code d18_database_scaling}).
  */
-/* MODEL B1:
+final class Ex01_DesignCapstone {
+
+    private Ex01_DesignCapstone() {
+    }
+
+    static final Boolean B1_JAVA_SYNCHRONIZED_SAFE_MULTI_INSTANCE = false; // SOLUTION-VALUE
+
+    enum InventoryProtection {
+        IN_MEMORY_LOCK,
+        DB_CONDITIONAL_UPDATE,
+        DB_PESSIMISTIC_ROW_LOCK
+    }
+
+    enum DesignViolation {
+        DB_POOL_OVERSUBSCRIBED,
+        TIMEOUT_BUDGET_EXCEEDED,
+        UNSAFE_MULTI_INSTANCE_INVENTORY_LOCK,
+        STALE_INVENTORY_CACHE,
+        HIGH_CARDINALITY_METRICS
+    }
+
+    record SystemDesignSpec(
+            int instances,
+            int poolPerInstance,
+            int dbMaxConnections,
+            long clientTimeoutMs,
+            List<Long> sequentialDownstreamTimeoutsMs,
+            InventoryProtection inventoryProtection,
+            boolean cachesLiveStockWithoutInvalidation,
+            boolean usesUserIdInMetricLabels) {
+        SystemDesignSpec {
+            // SOLUTION-BEGIN throw B2
+            if (instances <= 0 || poolPerInstance <= 0 || dbMaxConnections <= 0 || clientTimeoutMs <= 0) {
+                throw new IllegalArgumentException(
+                        "instances, poolPerInstance, dbMaxConnections, and clientTimeoutMs must be positive");
+            }
+            Objects.requireNonNull(sequentialDownstreamTimeoutsMs, "sequentialDownstreamTimeoutsMs");
+            Objects.requireNonNull(inventoryProtection, "inventoryProtection");
+            for (Long timeout : sequentialDownstreamTimeoutsMs) {
+                if (timeout == null || timeout <= 0) {
+                    throw new IllegalArgumentException("Every downstream timeout must be positive");
+                }
+            }
+            sequentialDownstreamTimeoutsMs = List.copyOf(sequentialDownstreamTimeoutsMs);
+            // SOLUTION-END
+        }
+    }
+
+    static final class ArchitectureAudit {
+
+        private ArchitectureAudit() {
+        }
+
+        static List<DesignViolation> audit(SystemDesignSpec spec) {
+            // SOLUTION-BEGIN throw B3
+            Objects.requireNonNull(spec, "spec");
+            EnumSet<DesignViolation> violations = EnumSet.noneOf(DesignViolation.class);
+            if ((long) spec.instances() * spec.poolPerInstance() > spec.dbMaxConnections()) {
+                violations.add(DesignViolation.DB_POOL_OVERSUBSCRIBED);
+            }
+            long totalDownstreamTimeout = 0L;
+            for (long timeout : spec.sequentialDownstreamTimeoutsMs()) {
+                totalDownstreamTimeout = Math.addExact(totalDownstreamTimeout, timeout);
+            }
+            if (totalDownstreamTimeout > spec.clientTimeoutMs()) {
+                violations.add(DesignViolation.TIMEOUT_BUDGET_EXCEEDED);
+            }
+            if (spec.instances() > 1 && spec.inventoryProtection() == InventoryProtection.IN_MEMORY_LOCK) {
+                violations.add(DesignViolation.UNSAFE_MULTI_INSTANCE_INVENTORY_LOCK);
+            }
+            if (spec.cachesLiveStockWithoutInvalidation()) {
+                violations.add(DesignViolation.STALE_INVENTORY_CACHE);
+            }
+            if (spec.usesUserIdInMetricLabels()) {
+                violations.add(DesignViolation.HIGH_CARDINALITY_METRICS);
+            }
+            return List.copyOf(violations);
+            // SOLUTION-END
+        }
+    }
+}
+
+/* ANSWER B1..B4:
  * SOLUTION-BEGIN
  * Reference reasoning — proposed design, not a description of a built Phase05 capstone.
  *
@@ -122,6 +211,3 @@ package phase09.d22_design_capstone;
  *    assumptions and scenarios are illustrative reference reasoning; reviewer should assess correctness, not keywords.
  * SOLUTION-END
  */
-final class Ex01_DesignCapstone {
-    private Ex01_DesignCapstone() {}
-}
