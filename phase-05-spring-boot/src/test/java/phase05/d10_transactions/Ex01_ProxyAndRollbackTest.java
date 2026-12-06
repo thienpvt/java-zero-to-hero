@@ -1,19 +1,30 @@
 package phase05.d10_transactions;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase05.support.Predictions.assertPrediction;
 
 import java.util.List;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.UnexpectedRollbackException;
 import phase05.support.PostgresFixture;
 
+@Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_ProxyAndRollbackTest {
+    private static final String HINT_Q1 =
+            "Gọi this.transactionActive() bên trong cùng object đi thẳng vào target, bỏ qua Spring AOP proxy nên không mở transaction mới.";
+    private static final String HINT_Q2 =
+            "Mặc định @Transactional chỉ rollback với RuntimeException và Error; checked exception như CheckedFailure sẽ commit trừ khi khai báo rollbackFor.";
+    private static final String HINT_Q4 =
+            "Inner REQUIRED ném RuntimeException đánh dấu transaction dùng chung là rollback-only; outer bắt nuốt exception vẫn không thể commit và nhận UnexpectedRollbackException.";
+
     static PostgresFixture db;
     JdbcTemplate jdbc;
-    @BeforeAll static void start() { db = PostgresFixture.start(); }
-    @AfterAll static void stop() { if (db != null) db.close(); }
+    @BeforeAll static void start() { db = PostgresFixture.shared(); }
     @BeforeEach void reset() throws Exception {
         db.reset("""
                 create table customers(id bigint primary key, subject varchar(100) unique not null);
@@ -29,13 +40,14 @@ class Ex01_ProxyAndRollbackTest {
     }
 
     @Test void q01_externalProxyStartsTransactionSelfInvocationDoesNot() {
-        assertNotNull(Ex01_ProxyAndRollback.SELF_HAS_TRANSACTION, "thay null: dự đoán Q1");
         try (var context = Ex01_ProxyAndRollback.context(db.dataSource(), () -> {})) {
             var service = context.getBean(Ex01_ProxyAndRollback.OrderService.class);
             assertTrue(AopUtils.isAopProxy(service));
             assertTrue(service.transactionActive());
-            assertEquals(Ex01_ProxyAndRollback.SELF_HAS_TRANSACTION, service.selfInvocation());
-            assertFalse(service.selfInvocation());
+            boolean selfActive = service.selfInvocation();
+            assertPrediction("SELF_HAS_TRANSACTION",
+                    selfActive, Ex01_ProxyAndRollback.SELF_HAS_TRANSACTION, HINT_Q1);
+            assertFalse(selfActive);
         }
     }
 
@@ -64,6 +76,9 @@ class Ex01_ProxyAndRollbackTest {
             var service = context.getBean(Ex01_ProxyAndRollback.OrderService.class);
             assertTrue(service.transactionActive());
             assertThrows(Ex01_ProxyAndRollback.CheckedFailure.class, service::checkedDefault);
+            boolean rolledBackByDefault = count("events") == 0;
+            assertPrediction("Q2_CHECKED_EXCEPTION_ROLLS_BACK_BY_DEFAULT",
+                    rolledBackByDefault, Ex01_ProxyAndRollback.Q2_CHECKED_EXCEPTION_ROLLS_BACK_BY_DEFAULT, HINT_Q2);
             assertEquals(1, count("events"));
             assertThrows(Ex01_ProxyAndRollback.CheckedFailure.class, service::checkedRollback);
             assertEquals(1, count("events"));
@@ -90,6 +105,8 @@ class Ex01_ProxyAndRollbackTest {
             assertEquals(1, outer.successfulWrite());
             assertEquals(1, count("events"));
             assertThrows(UnexpectedRollbackException.class, outer::catchRequiredFailure);
+            assertPrediction("Q4_SWALLOWED_INNER_FAILURE_THROWS_UNEXPECTED_ROLLBACK",
+                    true, Ex01_ProxyAndRollback.Q4_SWALLOWED_INNER_FAILURE_THROWS_UNEXPECTED_ROLLBACK, HINT_Q4);
             assertEquals(1, count("events"));
         }
     }

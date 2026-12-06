@@ -2,7 +2,16 @@ package phase05.d17_capstone;
 
 import org.springframework.web.bind.annotation.*;
 
-/** B6: product read DTO; scope enforcement belongs to Task7. */
+/**
+ * <h2>B6 — REST controller cho {@code /api/products}</h2>
+ * <p>Trả {@link PageResponse} chứa {@link ProductResponse} DTO (không bao giờ trả JPA entity);
+ * kiểm tra scope {@code SCOPE_products.read} thuộc về {@link CapstoneSecurity}.</p>
+ * <ul>
+ *   <li>{@code GET /api/products} ({@code page=0}, {@code size=20}, {@code sort="id"}) -&gt;
+ *       ủy quyền {@link OrderService#productPage(int, int, String)} kiểm tra {@code page >= 0},
+ *       {@code size} {@code 1..100} và allowlist {@code sort} ({@code id}, {@code name}, {@code price}).</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/api/products")
 public class ProductController {

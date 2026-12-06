@@ -1,27 +1,36 @@
 package phase05.d09_flyway;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase05.support.Predictions.assertPrediction;
 
 import org.hibernate.cfg.Configuration;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import phase05.support.PostgresFixture;
 
+@Execution(ExecutionMode.SAME_THREAD)
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_SchemaOwnershipTest {
+    private static final String HINT_Q1 =
+            "Flyway chỉ áp dụng mỗi version một lần và lưu checksum trong flyway_schema_history; chạy lại lần hai không tạo thêm dòng mới.";
+    private static final String HINT_Q2 =
+            "hibernate.hbm2ddl.auto=validate chỉ kiểm tra bảng/cột có khớp entity không, tuyệt đối không CREATE/ALTER khi thiếu bảng hoặc cột.";
+
     static PostgresFixture db;
-    @BeforeAll static void start() { db = PostgresFixture.start(); }
-    @AfterAll static void stop() { if (db != null) db.close(); }
+    @BeforeAll static void start() { db = PostgresFixture.shared(); }
     @BeforeEach void empty() throws Exception { db.reset("select 1", ""); }
 
     @Test void q01_migrationIsAppliedOnceAndValidated() {
-        assertNotNull(Ex01_SchemaOwnership.HISTORY_AFTER_RERUN, "thay null: dự đoán Q1");
         var flyway = Ex01_SchemaOwnership.flyway(db.dataSource());
         assertEquals(1, flyway.migrate().migrationsExecuted);
         assertEquals(0, flyway.migrate().migrationsExecuted);
         flyway.validate();
         var jdbc = new JdbcTemplate(db.dataSource());
         int history = jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class);
-        assertEquals(Ex01_SchemaOwnership.HISTORY_AFTER_RERUN.intValue(), history);
+        assertPrediction("HISTORY_AFTER_RERUN",
+                history, Ex01_SchemaOwnership.HISTORY_AFTER_RERUN, HINT_Q1);
         assertEquals(1, history);
         assertEquals("1", jdbc.queryForObject("select version from flyway_schema_history where success", String.class));
         jdbc.update("update flyway_schema_history set checksum=checksum+1 where version='1'");
@@ -36,8 +45,11 @@ class Ex01_SchemaOwnershipTest {
         jdbc.execute("alter table products drop column stock");
         assertThrows(org.hibernate.tool.schema.spi.SchemaManagementException.class,
                 () -> mapping().buildSessionFactory());
-        assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.columns "
-                + "where table_name='products' and column_name='stock'", Integer.class));
+        int stockCols = jdbc.queryForObject("select count(*) from information_schema.columns "
+                + "where table_name='products' and column_name='stock'", Integer.class);
+        assertEquals(0, stockCols);
+        assertPrediction("Q2_DDL_AUTO_VALIDATE_CREATES_MISSING_TABLES",
+                stockCols > 0, Ex01_SchemaOwnership.Q2_DDL_AUTO_VALIDATE_CREATES_MISSING_TABLES, HINT_Q2);
     }
 
     @Test void b09_freshDatabaseHasFourTablesConstraintsAndIndexes() {

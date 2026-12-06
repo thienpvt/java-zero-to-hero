@@ -1,6 +1,8 @@
 package phase05.d16_actuator;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static phase05.support.Predictions.assertPrediction;
+
 import com.zaxxer.hikari.*;
 import com.zaxxer.hikari.metrics.micrometer.MicrometerMetricsTrackerFactory;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -8,7 +10,10 @@ import java.net.URI;
 import java.net.http.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -26,15 +31,35 @@ import phase05.support.PostgresFixture;
 import phase05.support.TestJwt;
 import tools.jackson.databind.json.JsonMapper;
 
+@TestMethodOrder(MethodOrderer.MethodName.class)
 @ExtendWith(OutputCaptureExtension.class)
 class Ex01_HealthAndLoggingTest {
     static final String METRIC = "/actuator/metrics/hikaricp.connections.acquire?tag=pool:task4-health";
+    static PostgresFixture db;
     final HttpClient client = HttpClient.newHttpClient();
     final JsonMapper json = JsonMapper.builder().build();
 
-    @Test void defaultHealthOnlyDoesNotExposeMetricsEvenToAuthorizedCaller() throws Exception {
+    @BeforeAll static void startDb() { db = PostgresFixture.shared(); }
+
+    @Test void q01_livenessStaysUpWhenReadinessRefusesTraffic() throws Exception {
+        Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
+        try (var app = start(db, properties, true)) {
+            assertEquals(200, get(app, "/actuator/health/liveness", null).statusCode());
+            AvailabilityChangeEvent.publish(app, ReadinessState.REFUSING_TRAFFIC);
+            assertEquals(503, get(app, "/actuator/health/readiness", null).statusCode());
+            int livenessStatus = get(app, "/actuator/health/liveness", null).statusCode();
+            assertEquals(200, livenessStatus);
+            boolean livenessFailedOnReadinessDrop = livenessStatus != 200;
+            assertPrediction("Q1_TRANSIENT_DOWNSTREAM_FLAP_SHOULD_FAIL_LIVENESS",
+                    livenessFailedOnReadinessDrop,
+                    Ex01_HealthAndLogging.Q1_TRANSIENT_DOWNSTREAM_FLAP_SHOULD_FAIL_LIVENESS,
+                    "Readiness có thể chuyển 503 khi dependency chập chờn để ngưng nhận traffic, nhưng liveness giữ 200 tránh restart storm.");
+        }
+    }
+
+    @Test void q02_defaultHealthOnlyDoesNotExposeMetricsEvenToAuthorizedCaller() throws Exception {
         Map<String,Object> properties = Ex01_HealthAndLogging.properties(false); // Direct TODO before context.
-        try (var db = PostgresFixture.start(); var app = start(db, properties, false)) {
+        try (var app = start(db, properties, false)) {
             assertEquals(200, get(app, "/actuator/health", null).statusCode());
             assertEquals(404, get(app, METRIC, token("metrics.read")).statusCode());
             assertEquals(404, get(app, "/actuator/env", token("metrics.read")).statusCode());
@@ -44,9 +69,9 @@ class Ex01_HealthAndLoggingTest {
         }
     }
 
-    @Test void localLabMetricsUseRealSamePoolAcquisitionCountAndSeconds() throws Exception {
+    @Test void q04_localLabMetricsUseRealSamePoolAcquisitionCountAndSeconds() throws Exception {
         Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
-        try (var db = PostgresFixture.start(); var app = start(db, properties, true)) {
+        try (var app = start(db, properties, true)) {
             var pool = app.getBean(HikariDataSource.class);
             try (var connection = pool.getConnection()) { assertTrue(connection.isValid(2)); }
             var registry = app.getBean(MeterRegistry.class);
@@ -68,31 +93,46 @@ class Ex01_HealthAndLoggingTest {
             assertTrue(second.get("TOTAL_TIME") > 0);
             assertEquals((double)timer.count(), second.get("COUNT"));
             assertEquals(timer.totalTime(TimeUnit.SECONDS), second.get("TOTAL_TIME"), 0.000001);
-            assertTrue(timer.getId().getTags().stream().noneMatch(tag -> tag.getKey().equals("user")));
+            boolean hasUserIdTag = timer.getId().getTags().stream()
+                    .anyMatch(tag -> tag.getKey().equals("user") || tag.getKey().equals("userId"));
+            assertFalse(hasUserIdTag);
+            assertPrediction("Q4_USER_ID_METRIC_TAG_BOUNDED_CARDINALITY",
+                    hasUserIdTag,
+                    Ex01_HealthAndLogging.Q4_USER_ID_METRIC_TAG_BOUNDED_CARDINALITY,
+                    "Tag theo user ID có cardinality không giới hạn (tăng theo số user), làm phình bộ nhớ time series và lộ PII; chỉ dùng tag bounded như pool.");
             System.out.printf("HIKARI_ACQUIRE baseUnit=seconds count=%.0f deltaCount=%.0f totalTimeSeconds=%.9f%n",
                     second.get("COUNT"), second.get("COUNT")-stats.get("COUNT"), second.get("TOTAL_TIME"));
         }
     }
 
-    @Test void localLabMetricsAndProductRoutesHaveSeparateBearerScopes() throws Exception {
+    @Test void q04_readinessAndPoolTags_experimentRuns() throws Exception {
         Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
-        try (var db = PostgresFixture.start(); var app = start(db, properties, true)) {
-            assertEquals(401, get(app, METRIC, null).statusCode());
-            var denied = get(app, METRIC, token("products.read"));
-            assertEquals(403, denied.statusCode());
-            assertTrue(denied.headers().firstValue("WWW-Authenticate").orElseThrow().contains("insufficient_scope"));
-            assertEquals(403, get(app, "/api/products", token("metrics.read")).statusCode());
-            assertEquals(200, get(app, "/api/products", token("products.read")).statusCode());
-            assertEquals(404, get(app, "/actuator/env", token("metrics.read")).statusCode());
-            assertEquals("127.0.0.1", app.getEnvironment().getProperty("server.address"));
+        try (var app = start(db, properties, true)) {
+            assertEquals(200, get(app, "/actuator/health/liveness", null).statusCode());
+            AvailabilityChangeEvent.publish(app, ReadinessState.REFUSING_TRAFFIC);
+            assertEquals(503, get(app, "/actuator/health/readiness", null).statusCode());
+            assertEquals(200, get(app, "/actuator/health/liveness", null).statusCode());
+            AvailabilityChangeEvent.publish(app, ReadinessState.ACCEPTING_TRAFFIC);
+            assertEquals(200, get(app, "/actuator/health/readiness", null).statusCode());
+            var pool = app.getBean(HikariDataSource.class);
+            try (var connection = pool.getConnection()) { assertTrue(connection.isValid(2)); }
+            var timer = app.getBean(MeterRegistry.class).get("hikaricp.connections.acquire")
+                    .tag("pool", "task4-health").timer();
+            long count = timer.count();
+            // Different callers use same bounded pool series, not one user-ID series per principal.
+            for (String subject : List.of("alice", "bob")) {
+                assertEquals(200, get(app, METRIC, TestJwt.signed(Map.of("sub", subject, "scope", "metrics.read"))).statusCode());
+            }
+            assertEquals(count, timer.count()); // Reading metrics is not a DB acquisition.
+            assertEquals(List.of("pool"), timer.getId().getTags().stream().map(tag -> tag.getKey()).toList());
         }
     }
 
-    @Test void safeAuthProblemAndLogsNeverEchoSignedTokenSecretOrException(CapturedOutput output) throws Exception {
+    @Test void q05_safeAuthProblemAndLogsNeverEchoSignedTokenSecretOrException(CapturedOutput output) throws Exception {
         Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
         String sentinel = "TASK4_SECRET_SENTINEL_DO_NOT_ECHO";
         String invalid = TestJwt.signed(Map.of("iss", "urn:wrong:"+sentinel, "secret", sentinel));
-        try (var db = PostgresFixture.start(); var app = start(db, properties, true)) {
+        try (var app = start(db, properties, true)) {
             var missing = get(app, "/api/products", null);
             assertEquals(401, missing.statusCode());
             assertEquals("Bearer", missing.headers().firstValue("WWW-Authenticate").orElseThrow());
@@ -114,11 +154,25 @@ class Ex01_HealthAndLoggingTest {
         assertFalse(output.getAll().contains(sentinel)); assertFalse(output.getAll().contains(invalid));
     }
 
-    @Test void unsupportedBasicIsMissingBearerNotInvalidToken(CapturedOutput output) throws Exception {
+    @Test void b16_localLabMetricsAndProductRoutesHaveSeparateBearerScopes() throws Exception {
+        Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
+        try (var app = start(db, properties, true)) {
+            assertEquals(401, get(app, METRIC, null).statusCode());
+            var denied = get(app, METRIC, token("products.read"));
+            assertEquals(403, denied.statusCode());
+            assertTrue(denied.headers().firstValue("WWW-Authenticate").orElseThrow().contains("insufficient_scope"));
+            assertEquals(403, get(app, "/api/products", token("metrics.read")).statusCode());
+            assertEquals(200, get(app, "/api/products", token("products.read")).statusCode());
+            assertEquals(404, get(app, "/actuator/env", token("metrics.read")).statusCode());
+            assertEquals("127.0.0.1", app.getEnvironment().getProperty("server.address"));
+        }
+    }
+
+    @Test void b16_unsupportedBasicIsMissingBearerNotInvalidToken(CapturedOutput output) throws Exception {
         Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
         String sentinel = "TASK4_UNSUPPORTED_AUTH_SENTINEL";
         String invalid = TestJwt.signed(Map.of("iss", "urn:wrong:" + sentinel));
-        try (var db = PostgresFixture.start(); var app = start(db, properties, true)) {
+        try (var app = start(db, properties, true)) {
             assertEquals(200, get(app, "/api/products", token("products.read")).statusCode());
             String port = app.getEnvironment().getRequiredProperty("local.server.port");
             for (String authorization : List.of("Basic " + Base64.getEncoder().encodeToString(
@@ -142,29 +196,6 @@ class Ex01_HealthAndLoggingTest {
             }
         }
         assertFalse(output.getAll().contains(sentinel)); assertFalse(output.getAll().contains(invalid));
-    }
-
-    @Test void q04_readinessAndPoolTags_experimentRuns() throws Exception {
-        Map<String,Object> properties = Ex01_HealthAndLogging.properties(true);
-        try (var db = PostgresFixture.start(); var app = start(db, properties, true)) {
-            assertEquals(200, get(app, "/actuator/health/liveness", null).statusCode());
-            AvailabilityChangeEvent.publish(app, ReadinessState.REFUSING_TRAFFIC);
-            assertEquals(503, get(app, "/actuator/health/readiness", null).statusCode());
-            assertEquals(200, get(app, "/actuator/health/liveness", null).statusCode());
-            AvailabilityChangeEvent.publish(app, ReadinessState.ACCEPTING_TRAFFIC);
-            assertEquals(200, get(app, "/actuator/health/readiness", null).statusCode());
-            var pool = app.getBean(HikariDataSource.class);
-            try (var connection = pool.getConnection()) { assertTrue(connection.isValid(2)); }
-            var timer = app.getBean(MeterRegistry.class).get("hikaricp.connections.acquire")
-                    .tag("pool", "task4-health").timer();
-            long count = timer.count();
-            // Different callers use same bounded pool series, not one user-ID series per principal.
-            for (String subject : List.of("alice", "bob")) {
-                assertEquals(200, get(app, METRIC, TestJwt.signed(Map.of("sub", subject, "scope", "metrics.read"))).statusCode());
-            }
-            assertEquals(count, timer.count()); // Reading metrics is not a DB acquisition.
-            assertEquals(List.of("pool"), timer.getId().getTags().stream().map(tag -> tag.getKey()).toList());
-        }
     }
 
     private ConfigurableApplicationContext start(PostgresFixture db, Map<String,Object> learner, boolean localLab) {

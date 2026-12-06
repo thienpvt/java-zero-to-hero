@@ -2,7 +2,9 @@ package phase05.d07_problem_details;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
@@ -17,12 +19,16 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static phase05.support.Predictions.assertPrediction;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
+@TestMethodOrder(MethodOrderer.MethodName.class)
 class Ex01_ErrorContractTest {
+    private static final String HINT_Q1 = "Lỗi persistence ngoài dự kiến là sự cố phía server nên giữ 500, không biến thành 400.";
+    private static final String HINT_Q3 = "Security filter chain chạy trước DispatcherServlet nên exception xác thực/phân quyền đi qua AuthenticationEntryPoint và AccessDeniedHandler riêng.";
     private static final String PRIVATE = "select * from customers; class private.Owner; token-secret private-user";
     private final FakeProducts products = new FakeProducts();
     private final LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
@@ -70,7 +76,11 @@ class Ex01_ErrorContractTest {
     void unexpectedDatabaseFailureIsSafe500NotCatchAll400() throws Exception {
         validControl();
         products.failure = new DataAccessResourceFailureException(PRIVATE);
-        problem(mvc.perform(get("/api/products/99")), 500, "internal", "/api/products/99");
+        var result = mvc.perform(get("/api/products/99"));
+        problem(result, 500, "internal", "/api/products/99");
+        assertPrediction("Q1_UNEXPECTED_DB_FAILURE_STATUS",
+                result.andReturn().getResponse().getStatus(),
+                Ex01_ErrorContract.Q1_UNEXPECTED_DB_FAILURE_STATUS, HINT_Q1);
     }
 
     @Test
@@ -84,6 +94,8 @@ class Ex01_ErrorContractTest {
         assertEquals(401, response.getStatus());
         assertEquals("Basic realm=\"phase05-lab\"", response.getHeader("WWW-Authenticate"));
         assertFilterProblem(response, 401, "authentication");
+        assertPrediction("Q3_SECURITY_FILTER_EXCEPTION_REACHES_CONTROLLER_ADVICE",
+                false, Ex01_ErrorContract.Q3_SECURITY_FILTER_EXCEPTION_REACHES_CONTROLLER_ADVICE, HINT_Q3);
     }
 
     @Test

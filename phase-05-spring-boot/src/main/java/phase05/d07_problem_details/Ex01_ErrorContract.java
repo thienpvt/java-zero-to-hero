@@ -20,23 +20,44 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * <h2>Chủ đề 7 — Error contract và Problem Details</h2>
  * <p>Nguồn: {@code 05-spring-boot.md}, §7, Q1–Q5 và B07.
  * Tiên quyết: HTTP, validation MVC, servlet security filter, RFC 9457.</p>
- * <p>B07: hoàn thiện các body được đánh dấu; chạy {@code Ex01_ErrorContractTest}.
+ * <p>B07: hoàn thiện các body được đánh dấu; điền hai hằng số dự đoán {@code Q1_UNEXPECTED_DB_FAILURE_STATUS}
+ * và {@code Q3_SECURITY_FILTER_EXCEPTION_REACHES_CONTROLLER_ADVICE}; chạy {@code Ex01_ErrorContractTest}.
  * Handler auth dùng contract Basic riêng, không cấu hình live authentication/JWT hoặc chứng minh decoder.</p>
+ * <p>Contract cần đạt cho B07:</p>
+ * <ul>
+ *   <li>{@code ProductController}: {@code POST /api/products} ({@code application/json}) trả {@code 201 Created}
+ *   với header {@code Location: /api/products/{id}} và body {@code ProductResponse};
+ *   {@code GET /api/products/{id}} gọi {@code products.find(id)}.</li>
+ *   <li>{@code Errors} ({@code @RestControllerAdvice}): mọi lỗi trả {@code application/problem+json} theo RFC 9457
+ *   với đủ {@code status}, {@code type}, {@code title} ({@code status.getReasonPhrase()}), {@code detail} công khai
+ *   và {@code instance} ({@code URI.create(request.getRequestURI())}); KHÔNG trả {@code trace}, {@code exception},
+ *   stack trace, SQL, tên bảng, tên class nội bộ hay token.</li>
+ *   <li>Bảng ánh xạ {@code type} URI: {@code MethodArgumentNotValidException} -> {@code 400} + {@code urn:phase05:problem:validation};
+ *   {@code HttpMessageNotReadableException} -> {@code 400} + {@code urn:phase05:problem:malformed-json};
+ *   {@code HttpMediaTypeNotSupportedException} -> {@code 415} + {@code urn:phase05:problem:unsupported-media-type};
+ *   {@code NotFound} -> {@code 404} + {@code urn:phase05:problem:not-found};
+ *   {@code Conflict} -> {@code 409} + {@code urn:phase05:problem:conflict};
+ *   {@code DataAccessException} -> {@code 500} + {@code urn:phase05:problem:internal}.</li>
+ *   <li>{@code authenticationEntryPoint}: status {@code 401}, header {@code WWW-Authenticate: Basic realm="phase05-lab"},
+ *   {@code application/problem+json}, {@code type = urn:phase05:problem:authentication}, {@code instance = request.getRequestURI()}.</li>
+ *   <li>{@code accessDeniedHandler}: status {@code 403}, KHÔNG đặt header {@code WWW-Authenticate},
+ *   {@code application/problem+json}, {@code type = urn:phase05:problem:forbidden}, {@code instance = request.getRequestURI()}.</li>
+ * </ul>
  * <p>
  * Q1 [DỰ ĐOÁN] Vì sao lỗi validation thường là 4xx nhưng lỗi DB bất ngờ thường là 5xx?
  * <p>Nguồn: §7 Q1. Tiên quyết: client/server responsibility.
- * Cách làm: đọc Spring MVC Error Responses; dự đoán status, debugger validation và DB fake.
- * Hoàn thành: phân biệt 400 với 500 trong ANSWER Q1, không biến mọi exception thành 400.</p>
+ * Cách làm: điền {@code Q1_UNEXPECTED_DB_FAILURE_STATUS}; đọc Spring MVC Error Responses, debugger validation và DB fake.
+ * Hoàn thành: dự đoán khớp, phân biệt 400 với 500 trong ANSWER Q1, không biến mọi exception thành 400.</p>
  * <p>
  * Q2 [CODE] {@code ProblemDetail} giải quyết phần nào của error contract?
  * <p>Nguồn: §7 Q2. Tiên quyết: JSON media type và URI type.
  * Cách làm: mở {@code problem}, đọc ProblemDetail Javadoc/RFC 9457, hoàn thiện B07;
- * debugger kiểm tra type/status/instance. Hoàn thành: MVC trả application/problem+json ổn định.</p>
+ * debugger kiểm tra type/status/title/detail/instance. Hoàn thành: MVC trả application/problem+json ổn định.</p>
  * <p>
  * Q3 [TỰ TRẢ LỜI] Vì sao Security exception không nhất thiết tới {@code @RestControllerAdvice}?
  * <p>Nguồn: §7 Q3. Tiên quyết: filter nằm trước DispatcherServlet.
- * Cách làm: đọc Spring Security ExceptionTranslationFilter, debugger handler auth trực tiếp
- * ngoài MockMvc. Hoàn thành: ANSWER Q3 nêu entry point và denied handler riêng.</p>
+ * Cách làm: điền {@code Q3_SECURITY_FILTER_EXCEPTION_REACHES_CONTROLLER_ADVICE}; đọc Spring Security ExceptionTranslationFilter,
+ * debugger handler auth trực tiếp ngoài MockMvc. Hoàn thành: ANSWER Q3 nêu entry point và denied handler riêng.</p>
  * <p>
  * Q4 [THÍ NGHIỆM] Thông tin nào không được trả trong error body?
  * <p>Nguồn: §7 Q4. Tiên quyết: bí mật/PII và persistence errors.
@@ -50,6 +71,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  */
 public final class Ex01_ErrorContract {
     private Ex01_ErrorContract() {}
+
+    public static final Integer Q1_UNEXPECTED_DB_FAILURE_STATUS = null;
+    public static final Boolean Q3_SECURITY_FILTER_EXCEPTION_REACHES_CONTROLLER_ADVICE = null;
 
     public record CreateProductRequest(@NotBlank String name) {}
     public record ProductResponse(long id, String name) {}

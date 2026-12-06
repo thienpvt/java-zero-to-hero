@@ -15,44 +15,64 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * <h2>Chủ đề 16 — Health và logging</h2>
- * <p>Nguồn: 05-spring-boot.md §16, Q1–Q5, B16.
- * Tiên quyết: Java 21, HTTP, Spring Security/JUnit, PostgreSQL thật.
- * IntelliJ: mở Ex01_HealthAndLoggingTest, chạy test rồi đặt breakpoint trong body B16.
- * Chỉ cấu hình explicit của topic; không scan phase05 hoặc dùng identity provider mạng.</p>
+ * <h2>Chủ đề 16 — Actuator, health và logging tối thiểu</h2>
+ * <p>Nguồn: {@code 05-spring-boot.md}, §16, Q1–Q5, B16.
+ * Tiên quyết: Java 21, HTTP, Spring Security/JUnit, PostgreSQL thật.</p>
+ * <p>IntelliJ: mở {@code Ex01_HealthAndLoggingTest}, điền {@code Q1_*}/{@code Q4_*} và hoàn thiện
+ * {@code properties} và {@code security} rồi chạy test. Chỉ cấu hình explicit của topic;
+ * không scan {@code phase05} hoặc dùng identity provider mạng.</p>
+ *
+ * <h3>Contract cần cài đặt (B16)</h3>
+ * <ul>
+ *   <li>{@code properties(boolean localLab)}:
+ *       {@code management.endpoints.web.exposure.include} = {@code "health,metrics"} khi {@code localLab == true}
+ *       và {@code "health"} khi {@code localLab == false};
+ *       {@code management.endpoint.health.show-details} = {@code "never"};
+ *       {@code management.endpoint.health.probes.enabled} = {@code true};
+ *       {@code server.address} = {@code "127.0.0.1"}.</li>
+ *   <li>{@code security(HttpSecurity, JwtDecoder)}: stateless ({@code SessionCreationPolicy.STATELESS}),
+ *       tắt CSRF cho API Bearer-only; phân quyền route:
+ *       {@code /actuator/health}, {@code /actuator/health/**} và {@code DispatcherType.ERROR} -&gt; {@code permitAll()};
+ *       {@code GET /actuator/metrics}, {@code GET /actuator/metrics/**} và {@code /actuator/**} -&gt; {@code SCOPE_metrics.read};
+ *       {@code GET /api/products} -&gt; {@code SCOPE_products.read};
+ *       {@code anyRequest().denyAll()}.</li>
+ *   <li>Contract lỗi &amp; logging:
+ *       trên {@code 401} (both {@code exceptionHandling} và {@code oauth2ResourceServer}), loại bỏ
+ *       {@code error_description} khỏi {@code BearerTokenError}/{@code OAuth2Error} (giữ nguyên
+ *       {@code error="invalid_token"}/errorCode, status, uri, scope), ủy quyền cho
+ *       {@code BearerTokenAuthenticationEntryPoint}; nếu lỗi không phải {@code OAuth2AuthenticationException}
+ *       (thiếu header hoặc dùng {@code Basic}) thì đặt {@code WWW-Authenticate: Bearer};
+ *       trả {@code Content-Type: application/problem+json} body {@code 401} và ghi log
+ *       {@code "security.authentication_failed"} qua {@code java.util.logging.Logger} không chứa token/secret.
+ *       Trên {@code 403}, ủy quyền {@code BearerTokenAccessDeniedHandler}, trả {@code application/problem+json}
+ *       body {@code 403} và ghi log {@code "security.access_denied"} không lộ token/secret.</li>
+ * </ul>
  * <p>
  * Q1 [DỰ ĐOÁN] Liveness khác readiness thế nào?
- * <p>Nguồn §16 Q1; tiên quyết: HTTP/principal/DB boundary.
- * Cách làm: mở properties, đọc Javadoc Spring Security/Boot theo dependency đã cài;
- * debugger ở boundary và chạy Ex01_HealthAndLoggingTest. Hoàn thành: quan sát status/state
- * hoặc kết quả DB/metric thật, ghi ANSWER Q1; không suy luận từ mock decoder.</p>
+ * <p>Dự đoán {@code Q1_TRANSIENT_DOWNSTREAM_FLAP_SHOULD_FAIL_LIVENESS} (dependency chập chờn tạm thời
+ * có nên làm fail liveness probe không); kiểm chứng khi {@code ReadinessState.REFUSING_TRAFFIC} làm
+ * {@code /actuator/health/readiness} trả 503 trong khi {@code /actuator/health/liveness} vẫn 200.</p>
  * <p>
  * Q2 [CODE] Vì sao không expose mọi actuator endpoint ra internet?
- * <p>Nguồn §16 Q2; tiên quyết: HTTP/principal/DB boundary.
- * Cách làm: mở security, đọc Javadoc Spring Security/Boot theo dependency đã cài;
- * debugger ở boundary và chạy Ex01_HealthAndLoggingTest. Hoàn thành: quan sát status/state
- * hoặc kết quả DB/metric thật, ghi ANSWER Q2; không suy luận từ mock decoder.</p>
+ * <p>Cài đặt {@code properties(boolean)} và {@code security(HttpSecurity, JwtDecoder)} sao cho
+ * chỉ {@code health} (hoặc {@code health,metrics} ở {@code localLab}) được expose và yêu cầu
+ * {@code SCOPE_metrics.read} cho metrics.</p>
  * <p>
  * Q3 [TỰ TRẢ LỜI] Vì sao dependency failure không phải lúc nào cũng nên làm liveness fail?
- * <p>Nguồn §16 Q3; tiên quyết: HTTP/principal/DB boundary.
- * Cách làm: mở availability events, đọc Javadoc Spring Security/Boot theo dependency đã cài;
- * debugger ở boundary và chạy Ex01_HealthAndLoggingTest. Hoàn thành: quan sát status/state
- * hoặc kết quả DB/metric thật, ghi ANSWER Q3; không suy luận từ mock decoder.</p>
+ * <p>Đối chiếu kết quả probe Q1 với rủi ro restart storm và ghi vào ANSWER Q3.</p>
  * <p>
  * Q4 [THÍ NGHIỆM] Label metric theo user ID gây vấn đề gì?
- * <p>Nguồn §16 Q4; tiên quyết: HTTP/principal/DB boundary.
- * Cách làm: mở actual Hikari acquisition, đọc Javadoc Spring Security/Boot theo dependency đã cài;
- * debugger ở boundary và chạy Ex01_HealthAndLoggingTest. Hoàn thành: quan sát status/state
- * hoặc kết quả DB/metric thật, ghi ANSWER Q4; không suy luận từ mock decoder.</p>
+ * <p>Dự đoán {@code Q4_USER_ID_METRIC_TAG_BOUNDED_CARDINALITY}; quan sát timer
+ * {@code hikaricp.connections.acquire} chỉ gắn tag {@code pool} cố định thay vì user ID.</p>
  * <p>
  * Q5 [CODE] Dữ liệu nào không được ghi vào log?
- * <p>Nguồn §16 Q5; tiên quyết: HTTP/principal/DB boundary.
- * Cách làm: mở error handlers, đọc Javadoc Spring Security/Boot theo dependency đã cài;
- * debugger ở boundary và chạy Ex01_HealthAndLoggingTest. Hoàn thành: quan sát status/state
- * hoặc kết quả DB/metric thật, ghi ANSWER Q5; không suy luận từ mock decoder.</p>
+ * <p>Cài đặt entry point / access denied handler trong {@code security} loại {@code error_description}
+ * và chỉ log event code an toàn ({@code security.authentication_failed}, {@code security.access_denied}).</p>
  */
 public final class Ex01_HealthAndLogging {
     private Ex01_HealthAndLogging() {}
+    public static final Boolean Q1_TRANSIENT_DOWNSTREAM_FLAP_SHOULD_FAIL_LIVENESS = null;
+    public static final Boolean Q4_USER_ID_METRIC_TAG_BOUNDED_CARDINALITY = null;
 
     public static Map<String, Object> properties(boolean localLab) {
         throw new UnsupportedOperationException("TODO B16");
